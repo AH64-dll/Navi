@@ -60,6 +60,14 @@ pub struct HubDb {
 
 impl HubDb {
     pub fn open_file(path: &Path) -> Result<Self> {
+        // WAL is a persistent file setting. Changing it on all eight pool
+        // connections at once races on a new database and can emit SQLITE_BUSY.
+        {
+            let conn = rusqlite::Connection::open(path)?;
+            conn.busy_timeout(std::time::Duration::from_secs(5))?;
+            conn.pragma_update(None, "journal_mode", "WAL")
+                .context("failed to enable WAL for the relay database")?;
+        }
         let manager = SqliteConnectionManager::file(path).with_init(init_pragmas);
         let pool = Pool::builder()
             .max_size(8)
@@ -1255,7 +1263,6 @@ impl HubDb {
 }
 
 fn init_pragmas(c: &mut rusqlite::Connection) -> rusqlite::Result<()> {
-    c.pragma_update(None, "journal_mode", "WAL")?;
     c.pragma_update(None, "busy_timeout", 5_000)?;
     c.pragma_update(None, "foreign_keys", "ON")?;
     Ok(())

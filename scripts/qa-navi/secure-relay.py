@@ -9,9 +9,11 @@ import os
 from pathlib import Path
 import socket
 import ssl
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 
 
@@ -46,7 +48,11 @@ async def run(binary, root):
             writer.close()
 
     async def proxy(reader, writer):
-        remote, upstream = await asyncio.open_connection("127.0.0.1", port)
+        try:
+            remote, upstream = await asyncio.open_connection("127.0.0.1", port)
+        except ConnectionRefusedError:
+            writer.close()
+            return
         await asyncio.gather(copy(reader, upstream), copy(remote, writer))
 
     server = await asyncio.start_server(proxy, "127.0.0.1", 0, ssl=certs(root))
@@ -62,7 +68,20 @@ async def run(binary, root):
             env=env, cwd=root, stdout=asyncio.subprocess.PIPE)
         children.append(child)
         if name == "hub":
-            return [(await child.stdout.readline()).decode().split()[-1] for _ in range(2)]
+            codes = []
+            for role in ("owner", "guest"):
+                line = (await asyncio.wait_for(child.stdout.readline(), 10)).decode()
+                fields = line.split()
+                if not fields or fields[0] != role or not fields[-1].startswith("ac1_"):
+                    raise RuntimeError(f"Hub startup did not produce a labelled {role} invite")
+                codes.append(fields[-1])
+            assert codes[0] != codes[1]
+            con = sqlite3.connect(folder / "navi-pairs.db")
+            try:
+                assert con.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+            finally:
+                con.close()
+            return codes
         for _ in range(200):
             if (folder / "runtime.state").exists():
                 return json.loads((folder / "runtime.state").read_text())
@@ -74,8 +93,12 @@ async def run(binary, root):
                                      data=None if payload is None else json.dumps(payload).encode(),
                                      headers={"X-CSRF-Token": profile["csrf_token"],
                                               "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=12) as res:
-            return json.load(res)
+        try:
+            with urllib.request.urlopen(req, timeout=12) as res:
+                return json.load(res)
+        except urllib.error.HTTPError as error:
+            detail = json.load(error).get("error", "unknown error")
+            raise RuntimeError(f"Relay test {path} failed with HTTP {error.code}: {detail}") from error
 
     async def api(profile, path="", payload=None):
         return await asyncio.to_thread(call, profile, path, payload)
@@ -108,7 +131,23 @@ async def run(binary, root):
         await asyncio.gather(ready(a, 1), ready(b, 1))
         await api(b, f'/{bob["id"]}/send', {"message": "Reconnected"})
         assert (await ready(a, 2))["messages"][-1]["content"] == "Reconnected"
-        print("PASS verified TLS exchange, WSS, isolated processes, persistent guest reconnect and bidirectional delivery")
+        # Simulate an abrupt hub restart with no guest or owner re-pairing.
+        hub = children[0]
+        hub.kill()
+        await hub.wait()
+        for _ in range(100):
+            if all(peer["peers"][0]["status"] != "online" for peer in
+                   await asyncio.gather(api(a), api(b))):
+                break
+            await asyncio.sleep(.05)
+        else:
+            raise TimeoutError("Peers did not notice relay shutdown")
+        fresh = await start("hub", "hub", "--port", str(port), "--public-url", origin)
+        assert set(fresh).isdisjoint(invites)
+        await asyncio.gather(ready(a, 2), ready(b, 2))
+        await api(a, f'/{alice["id"]}/send', {"message": "After hub restart"})
+        assert (await ready(b, 3))["messages"][-1]["content"] == "After hub restart"
+        print("PASS verified HTTPS and WSS, WAL, guest and relay restarts, bidirectional delivery")
     finally:
         for child in children:
             if child.returncode is None:

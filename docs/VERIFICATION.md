@@ -1,6 +1,6 @@
 # Verification of the merged Linux build
 
-**Result.** Two separate Navi profiles exchanged messages through a local relay and through a local HTTPS and secure WebSocket proxy. The guest could restart and reconnect. The public Cloudflare tunnel could not be provisioned from the test environment, so a conversation across independent Internet connections remains unverified.
+**Result.** Two separate Navi profiles exchanged messages through a local relay and through a local HTTPS and secure WebSocket proxy. Both clients reconnected automatically after restarting the guest and after abruptly stopping and restarting the relay. The public Cloudflare tunnel could not be provisioned from the test environment, so a conversation across independent Internet connections remains unverified.
 
 The binaries were rebuilt from the merged workspace using the locked dependency graph on Debian 13 x86-64, Rust 1.101.0 and Node 24.22.3. The Linux archive targets glibc 2.39 or newer and includes the source, an executable manifest in BUILD.json and per-file SHA-256 checksums. The original uploaded executable was excluded.
 
@@ -12,12 +12,16 @@ The binaries were rebuilt from the merged workspace using the locked dependency 
 | Connect web app | Passed | TypeScript and production bundle, headless Chromium at widths of 1280 and 390 pixels, two real Connect processes and separate temporary profiles. |
 | Conversation | Passed | Invite from chat, paste and confirm, presence, review a natural-language draft, send, receive, pause, resume and revoke. A local synthetic model received exactly one text request with no tools. Pairing and draft preparation invoked no model. |
 | Pairing and messaging | Passed | One-use invitations, rejected replay, matching display names, over eight manual messages and prevention of automatic reply loops. |
-| Self-hosted relay | Passed on loopback | Independent hub and clients, verified temporary certificate, HTTPS exchange and WSS delivery in both directions across a guest restart. |
+| Self-hosted relay | Passed on loopback | Independent hub and clients, verified temporary certificate, HTTPS exchange and WSS delivery in both directions across guest and relay restarts. |
 | Temporary relay lifecycle | Passed with a simulated helper | Failure before registration left no friend. Registration created a guest code. The real relay exchanged the guest token, returned 404 for the personal bootstrap route and shut down on revoke. |
 | Browser and Station | Passed within test scope | All 10 Node driver tests, 32 extension actions with an emulated browser port, stale and detached targets, Station controls, dedicated test daemon and public CLI over local IPC. |
 | CLI and install | Passed | Ten CLI and MCP checks, a fresh home directory containing spaces, shortcut creation and no automatic startup. |
 | Rust worker | Passed with a local provider | Incremental output, cancellation during generation, malformed and truncated streams, refusal of unexpected tool calls and no false completion. |
 | Sandbox | Safe refusal verified | The host rejected the Bubblewrap UID map as read-only. Navi refused sandbox work without running it in a personal profile. A successful sandboxed Firefox session remains unverified. |
+
+## Relay startup regression
+
+An early archive test exposed a race when eight SQLite connections enabled write-ahead logging on the same new database. The test also treated a database diagnostic as a private invite. The relay now enables write-ahead logging once before starting its connection pool and sends diagnostics to standard error. The test verifies both invitation labels and the database mode. A separate cold-start check created 40 databases and verified 80 invitations without a lock error. The optimized build passed 12 consecutive TLS runs that each restarted the guest and then the relay.
 
 ## Performance
 
@@ -65,6 +69,7 @@ sha256sum --quiet -c SHA256SUMS
 ./bin/navid --version
 ./bin/navid connect --version
 python3 -B scripts/qa-navi/invite-lifecycle.py ./bin/navid
+python3 -B scripts/qa-navi/relay-startup.py ./bin/navid
 python3 -B scripts/qa-navi/secure-relay.py ./bin/navid
 python3 -B scripts/qa-navi/friends.py ./bin/navid
 ```

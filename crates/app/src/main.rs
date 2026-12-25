@@ -114,7 +114,10 @@ async fn main() -> Result<()> {
             return Ok(());
         }
         Some(Commands::Hub { port, public_url }) => {
-            tracing_subscriber::fmt::init();
+            // Reserve stdout for the two private, labelled invitations.
+            tracing_subscriber::fmt()
+                .with_writer(std::io::stderr)
+                .init();
             return run_peer_hub(&data_dir, port, public_url).await;
         }
         None => {}

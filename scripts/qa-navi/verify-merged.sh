@@ -20,6 +20,7 @@ python3 -B "$qa/release-install.py" . "$exe"
 python3 -B "$qa/stream-release.py" "$exe"
 python3 -B "$qa/stream-failure.py" "$exe"
 python3 -B "$qa/secure-relay.py" "$exe"
+python3 -B "$qa/relay-startup.py" "$exe"
 python3 -B "$qa/invite-lifecycle.py" "$exe"
 node "$qa/browser-loop.mjs" . 32 --edges
 node apps/navi/scripts/test_station_controls.cjs
