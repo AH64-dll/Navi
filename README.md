@@ -1,33 +1,56 @@
-# Navi Station • Linux candidate
+# Navi for Linux
 
-Navi is a Rust-powered station for working with an explicitly chosen local workspace. The primary product lives in `apps/navi`, not the historical Pi packages. **Start with the workspace chooser. A named browser profile alone is not an operating-system sandbox.** This candidate hasn't passed a full live Linux desktop run yet.
+Navi Station and Navi Connect share one Rust workspace. Launch Station for desktop work. Open Connect for personal chat, friends, channels, routines, memory and the vault. Connect runs independently, so the desktop daemon can stay small and work offline.
 
-## If you downloaded the prebuilt
+## Start the Linux build
 
-1. Extract the archive into a folder that will stay in place. The launcher references the station assets there.
-2. From the extracted folder run `bash install-navi.sh`. It installs the prebuilt binary, launcher and integration files for your user. It doesn't need Cargo, enable a service, or download the optional sandbox package. It does not sign in to any provider.
-3. Open **Navi Station** from your app menu, or run `~/.local/bin/navi-station`. Choose **Sandbox** or **This PC** explicitly. If the optional sandbox package is missing, choose **Download and continue** or **Not now**. Declining creates no sandbox profile and does not prevent This PC use. A boundary verification failure never switches you to This PC.
-4. For a read-only CLI smoke test without a GUI or accounts, run `./bin/navid --version` and `./bin/navid runtime status`. The latter is a component inventory, **not** a live desktop test.
-
-**Linux desktop prerequisites:** an active Linux graphical login, Python 3, Gtk 3 with PyGObject; the full personal station also needs WebKit2GTK 4.1 introspection, tmux and a systemd user session. Sandbox needs a supported unprivileged Bubblewrap configuration and a real Firefox/Firefox ESR for the browser test. Use your distribution's official packages; do not weaken host security to make a test pass. Windows is a later target: this Linux binary will not run natively on Windows.
-
-[Workspace modes and limitations](apps/navi/docs/linux-workspaces.md) · [Agent links](apps/navi/docs/agent-links.md) · [Independent Linux qualification](scripts/qa-navi/README.md)
-
-## If you cloned the source
+On x86-64 Linux with glibc 2.39 or newer, extract the archive and keep the folder in place. From that folder you can try Connect immediately.
 
 ```sh
-cargo build --release --locked --workspace
-./target/release/navid --version
-cargo test --locked --workspace --no-fail-fast
-python3 apps/navi/scripts/install.py --binary "$PWD/target/release/navid" --no-start
+./bin/navid connect
 ```
 
-Use a current Rust toolchain with edition 2024 support, a C compiler/linker, and a normal Linux user account. The cloud build used Rust 1.100.1. The pinned JavaScript build tools are needed **only to rebuild UI/extension assets**; the bundles are checked in:
+For a per-user installation, run `bash install-navi.sh`. This adds **Navi Station** and **Navi Connect** to the application menu. It also installs `~/.local/bin/navid` and `~/.local/bin/navi-connect`. The installer can replace an existing Navi installation. Back up any setup you want to keep before upgrading. Launching Connect reuses Anu data from `~/.anu-bot` by default, including linked channels. To try an empty profile, run `./bin/navid connect --data-dir "$HOME/.navi-connect-trial"`.
+
+Connect uses the default browser. Run `navid connect --no-open` to print its loopback URL instead. Station needs Python 3, GTK 3 with PyGObject, WebKit2GTK 4.1, tmux and a systemd user session. Sandbox additionally requires functioning unprivileged Bubblewrap namespaces. [Station workspace details](apps/navi/docs/linux-workspaces.md)
+
+## Connect two bots
+
+1. In **Navi Connect**, type **Invite Sam** in Chat or open **Friends & Bots**. Online is selected by default. Creating an invite starts a temporary relay through Cloudflare. No Discord bot, account, domain or router changes are required for this mode.
+2. Choose **Create Invite Code** and privately share the one-use code. It expires in five minutes. Anyone holding an unused code can claim that seat.
+3. Sam pastes it into Chat or **Join a friend**, checks the relay origin, chooses a nickname and clicks **Connect Friend**. Both people should wait for the online badge.
+4. Type **Ask Sam’s bot what time works tomorrow**. Check the editable draft in Friends and press **Send**. The answer appears in that conversation. Use a unique nickname. You can also type directly in the friend’s message box.
+5. Replies are manual by default. To have a bot answer, configure an API model or Ollama in **Connections**, then select **AI text replies** for that friend. Each person controls their own bot. A tool-enabled coding CLI alone cannot answer peers.
+
+Keep both Connect processes running. Closing a browser tab leaves its background process running. **Pause** disconnects your bot. **Revoke** removes its saved session and local thread. Revoking the host also stops the temporary relay. After the temporary host exits, create a new invitation. When both profiles are on one device, select **Local** instead. [Private relay hosting and troubleshooting](docs/RELAY.md)
+
+**Privacy.** Messages travel over TLS online. The relay and tunnel provider can read them, and opting in to AI replies sends recent thread text to your selected model. Text is stored in each local profile. Keep secrets out of chat. Removing your copy cannot erase the other person's copy or existing backups.
+
+## Build from source
+
+Use a current Rust toolchain with edition 2024, a C/C++ build toolchain, CMake and Perl. The workspace has one authoritative root Cargo.lock. The production web assets are included. Node 24 is used for rebuilding and testing those assets.
 
 ```sh
-npm ci --prefix apps/navi --workspaces=false --ignore-scripts --no-audit --no-fund
-node apps/navi/scripts/bundle.mjs
-git diff --exit-code -- apps/navi/browser apps/navi/ui/scene.bundle.js
+bash scripts/build-linux.sh --with-tunnel
+./target/dist/navid connect
+./target/dist/navid skills
+./target/dist/navid skills 'check booking.com'
 ```
 
-The inherited Pi npm monorepo, model-catalog publisher and Mac nightly are not the Navi Linux build. Don't follow upstream Pi installers to install Navi. Prior upstream README and context: [historical Pi README](README-legacy-pi.md). Licensing: [MIT](LICENSE); the prebuilt distribution includes third-party notices.
+The optional flag fetches a pinned official Linux x86-64 cloudflared binary and verifies its SHA-256. Omit the flag for local or separately hosted connections. For an installation from the build above use the following command, omitting the last argument pair if you skipped the helper.
+
+```sh
+python3 apps/navi/scripts/install.py --binary target/dist/navid \
+  --companion target/dist/anu-bot --tunnel target/dist/cloudflared
+```
+
+If you set CARGO_TARGET_DIR, use its path in place of target. The original Rust worker accepts an explicit OpenAI-compatible endpoint. Connect can reuse NAVI_LLM_BASE_URL, NAVI_API_KEY and NAVI_LLM_MODEL together when no AI is selected. These values remain outside the browser. The text-only adapter cannot execute local tools.
+
+## Engineering notes
+
+- [Merge plan, revisions and architecture](docs/MERGE.md)
+- [Verification results and repeatable commands](docs/VERIFICATION.md)
+- [Station agent links](apps/navi/docs/agent-links.md)
+- [Original Station reference](apps/navi/README.md)
+
+The optional Playwright driver, desktop containers and account-backed channels have their own prerequisites. Skill packs supply guidance. A skill does not grant access to a site or configure an account.

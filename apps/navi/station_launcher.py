@@ -126,6 +126,18 @@ def main():
                           (pc,"Your normal station. Agents may work with local files and accounts.")):
         box.pack_start(button,False,True,0)
         label(detail)
+    connect_button = Gtk.Button.new_with_mnemonic("Navi _Connect")
+    connect_cli = Path.home() / ".local/bin/navi-connect"
+    if connect_cli.is_file() and os.environ.get("NAVI_ISOLATED") != "1":
+        box.pack_start(connect_button,False,True,0)
+        label("Chat, friends and routines in your browser. Uses your personal Connect profile.")
+        def open_connect(_):
+            try:
+                subprocess.Popen([str(connect_cli)], start_new_session=True)
+                feedback.set_text("Opening Navi Connect in your default browser…")
+            except OSError as err:
+                feedback.set_text(str(err))
+        connect_button.connect("clicked",open_connect)
     feedback=label("")
     spinner=Gtk.Spinner()
     spinner.set_halign(Gtk.Align.START)
@@ -141,6 +153,7 @@ def main():
         spinner.stop()
         sandbox.set_sensitive(True)
         pc.set_sensitive(True)
+        connect_button.set_sensitive(True)
     def work(job, done):
         def task():
             try: value=job()
@@ -198,6 +211,7 @@ def main():
         if not button.get_sensitive(): return
         sandbox.set_sensitive(False)
         pc.set_sensitive(False)
+        connect_button.set_sensitive(False)
         spinner.start()
         if button is sandbox:
             feedback.set_text("Checking Linux isolation support…")

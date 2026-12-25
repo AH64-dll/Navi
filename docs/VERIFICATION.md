@@ -1,0 +1,72 @@
+# Verification of the merged Linux build
+
+**Result.** Two separate Navi profiles exchanged messages through a local relay and through a local HTTPS and secure WebSocket proxy. The guest could restart and reconnect. The public Cloudflare tunnel could not be provisioned from the test environment, so a conversation across independent Internet connections remains unverified.
+
+The binaries were rebuilt from the merged workspace using the locked dependency graph on Debian 13 x86-64, Rust 1.101.0 and Node 24.22.3. The Linux archive targets glibc 2.39 or newer and includes the source, an executable manifest in BUILD.json and per-file SHA-256 checksums. The original uploaded executable was excluded.
+
+## Checks performed
+
+| Area | Result | What was exercised |
+| --- | --- | --- |
+| Rust workspace | 746 passed, 0 failed, 0 ignored | All 18 workspace members, including the timing fixture. The two-profile connection regression also passed 12 consecutive reruns. |
+| Connect web app | Passed | TypeScript and production bundle, headless Chromium at widths of 1280 and 390 pixels, two real Connect processes and separate temporary profiles. |
+| Conversation | Passed | Invite from chat, paste and confirm, presence, review a natural-language draft, send, receive, pause, resume and revoke. A local synthetic model received exactly one text request with no tools. Pairing and draft preparation invoked no model. |
+| Pairing and messaging | Passed | One-use invitations, rejected replay, matching display names, over eight manual messages and prevention of automatic reply loops. |
+| Self-hosted relay | Passed on loopback | Independent hub and clients, verified temporary certificate, HTTPS exchange and WSS delivery in both directions across a guest restart. |
+| Temporary relay lifecycle | Passed with a simulated helper | Failure before registration left no friend. Registration created a guest code. The real relay exchanged the guest token, returned 404 for the personal bootstrap route and shut down on revoke. |
+| Browser and Station | Passed within test scope | All 10 Node driver tests, 32 extension actions with an emulated browser port, stale and detached targets, Station controls, dedicated test daemon and public CLI over local IPC. |
+| CLI and install | Passed | Ten CLI and MCP checks, a fresh home directory containing spaces, shortcut creation and no automatic startup. |
+| Rust worker | Passed with a local provider | Incremental output, cancellation during generation, malformed and truncated streams, refusal of unexpected tool calls and no false completion. |
+| Sandbox | Safe refusal verified | The host rejected the Bubblewrap UID map as read-only. Navi refused sandbox work without running it in a personal profile. A successful sandboxed Firefox session remains unverified. |
+
+## Performance
+
+The optimized worker was launched as a fresh process 30 times after two warmups. A synthetic local provider deliberately held the last event for 60 ms.
+
+| Measurement | Median | 95th percentile |
+| --- | ---: | ---: |
+| First visible text | 4.41 ms | 7.95 ms |
+| Full response | 65.41 ms | 67.66 ms |
+
+A separate Rust reader test received two synthetic chunks 20 ms apart. The median time to the first text was 13 microseconds when reading incrementally and 20.243 ms when waiting for the end of the stream. These tests demonstrate that output can appear before completion. They do not establish an overall speedup against either original project, predict Internet latency or measure a live model.
+
+## Limits and follow-up
+
+- The online browser flow and a separate tunnel diagnostic could not obtain a public URL. The network refused the connection to api.trycloudflare.com on port 443. No public server was left running. An offline helper test covers process management only.
+- A live two-network acceptance check needs two machines on different networks. Follow [the invitation steps](../README.md#connect-two-bots), send a harmless message in each direction, restart the guest while the host remains running, verify reconnection and revoke. The optional online test below uses two profiles on one machine and requires a network that allows the Quick Tunnel service.
+- No live model subscriptions, private browser accounts, Telegram or WhatsApp accounts were connected. Microphone, interactive GTK desktop operation, a full native Firefox sandbox and other operating systems were outside the successful run. Use [Station's qualification guide](../scripts/qa-navi/README.md) for the native checks.
+- The relay provides transport encryption online. Relay operators can read the contents. See [relay operation](RELAY.md) before exchanging private information.
+
+## Run the checks again
+
+Use the project root. Install the [build prerequisites](../README.md#build-from-source), Node 24, Python 3, OpenSSL, tmux and Python Playwright with Chromium. Python Playwright can use a system Chromium on PATH or its own installed Chromium. These commands use the default Cargo target directory.
+
+```sh
+for dir in apps/navi services/browser-driver web
+do
+    npm ci --prefix "$dir" --ignore-scripts --no-audit --no-fund
+done
+node apps/navi/scripts/bundle.mjs
+npm --prefix web run typecheck
+npm --prefix web run build
+npm --prefix services/browser-driver run build
+npm --prefix services/browser-driver test
+cargo test --workspace --locked --no-fail-fast -- --include-ignored
+sh scripts/build-linux.sh
+sh scripts/qa-navi/verify-merged.sh dist
+python3 -B scripts/qa-navi/friends.py target/dist/navid
+python3 -B scripts/qa-navi/worker-timing.py target/dist/navid
+```
+
+From the extracted binary archive, the following checks need no Rust or Node build.
+
+```sh
+sha256sum --quiet -c SHA256SUMS
+./bin/navid --version
+./bin/navid connect --version
+python3 -B scripts/qa-navi/invite-lifecycle.py ./bin/navid
+python3 -B scripts/qa-navi/secure-relay.py ./bin/navid
+python3 -B scripts/qa-navi/friends.py ./bin/navid
+```
+
+To intentionally create a public temporary test relay using the packaged helper and synthetic profiles, run `python3 -B scripts/qa-navi/friends.py ./bin/navid --online`. For a source build, build with `--with-tunnel` and use `target/dist/navid` instead.

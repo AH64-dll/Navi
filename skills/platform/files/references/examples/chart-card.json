@@ -1,0 +1,75 @@
+{
+  "root": {
+    "type": "ImageFrame",
+    "props": {
+      "footer": "Prices checked 18 Sep"
+    },
+    "children": [
+      {
+        "type": "FileCard",
+        "props": {
+          "width": "phone"
+        },
+        "children": [
+          {
+            "type": "Header",
+            "props": {
+              "title": "Dyson V15 Detect",
+              "fact": "£599, low £529",
+              "factKnown": true
+            }
+          },
+          {
+            "type": "Group",
+            "props": {
+              "label": "Last 13 weeks"
+            },
+            "children": [
+              {
+                "type": "LineChart",
+                "props": {
+                  "label": "Price",
+                  "summary": "low £529 · now £599",
+                  "points": [
+                    699,
+                    699,
+                    649,
+                    649,
+                    529,
+                    599,
+                    649,
+                    649,
+                    599,
+                    649,
+                    599,
+                    599,
+                    599
+                  ],
+                  "range": [
+                    450,
+                    750
+                  ],
+                  "target": {
+                    "value": 550,
+                    "label": "your £550"
+                  },
+                  "xLabels": [
+                    "18 Jun",
+                    "Summer sale",
+                    "18 Sep"
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "type": "Closing",
+            "children": [
+              "Prices from dyson.co.uk and John Lewis. Nothing is ordered."
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

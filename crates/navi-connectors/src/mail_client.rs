@@ -518,7 +518,6 @@ mod tests {
     use super::*;
 
     use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     /// Unique data directory removed on drop, so tests never share state.
@@ -581,7 +580,9 @@ use std::sync::Mutex;
             false,
         )
         .expect("configure succeeds");
-        assert_eq!(configured["connected"], json!(true));
+        assert_eq!(configured["configured"], json!(true));
+        assert_eq!(configured["connected"], json!(false));
+        assert_eq!(configured["mode"], json!("local_only"));
         assert_eq!(configured["host"], json!("imap.example.com"));
         assert_eq!(configured["smtp_port"], json!(465));
         assert_eq!(configured["use_tls"], json!(false));

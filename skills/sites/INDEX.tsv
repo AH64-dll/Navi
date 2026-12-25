@@ -1,0 +1,19 @@
+sites	folder	summary	capabilities	entry
+aa.com	aa.com	American Airlines one-way flight results and flight status by URL.		aa.com/SITE.md
+apple.com	apple.com	Apple store: search, accessory sort and filters, model compare, Mac configuration prices, bag, stores, returns, orders.		apple.com/SITE.md
+ashbyhq.com	ashbyhq.com	Company job boards on Ashby: job lists, filters by department and location, job pages, application forms.	api:https://developers.ashbyhq.com/docs/public-job-posting-api	ashbyhq.com/SITE.md
+bestbuy.com	bestbuy.com	Electronics search with sort, brand and price filters in the URL, product specs and reviews, store pickup stock, cart.		bestbuy.com/SITE.md
+booking.com	booking.com	Hotel and stay search with filters and price sort in the URL, room prices, cancellation help.	native-tool:hotels	booking.com/SITE.md
+doordash.com	doordash.com	DoorDash restaurant reservations: one venue's slots by date and party size.		doordash.com/SITE.md
+drive.google.com	drive.google.com	Google Drive files and folders by id. Native tool first when Google is connected.	native-tool:google-drive,signin:optional	drive.google.com/SITE.md
+ebay.com	ebay.com	Marketplace search with sort, price, format and condition filters in the URL, item and seller details, cart.		ebay.com/SITE.md
+facebook.com	facebook.com	Facebook Marketplace search and listings by URL; Meta Business Suite pages.	signin:optional	facebook.com/SITE.md
+google.com/travel	google.com-travel	Google Flights search by plain-language URL: stops, cabin class, passengers, flexible dates.	native-tool:flights	google.com-travel/SITE.md
+ikea.com	ikea.com	Furniture search with price sort and filters, product details, store stock and hours, returns, order tracking.		ikea.com/SITE.md
+marriott.com	marriott.com	Marriott hotel rates by property code and dates; city hotel search with prices.		marriott.com/SITE.md
+opentable.com	opentable.com	Restaurant search with date, time, party size and filters in the URL; slot chips on result cards.	native-tool:opentable	opentable.com/SITE.md
+resy.com	resy.com	Restaurant search with date, time and seats in the URL; slot buttons on result cards and venue pages.		resy.com/SITE.md
+southwest.com	southwest.com	Airline flight search through a prefilled booking form, fare classes, low fare calendar, cancel, change, bag fees.		southwest.com/SITE.md
+target.com	target.com	Retail search with price sort and filters in the URL, product pages, store stock, cart, returns.		target.com/SITE.md
+weather.com	weather.com	Weather by location: today, hourly and 10-day forecasts, location picker, units.	native-tool:weather	weather.com/SITE.md
+zillow.com	zillow.com	Homes for sale and rent, recently sold, with price, beds and sort in the URL, listing details.		zillow.com/SITE.md

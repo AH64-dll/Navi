@@ -1,0 +1,72 @@
+{
+  "root": {
+    "type": "ImageFrame",
+    "props": {
+      "footer": "Checked on the restaurant's site 18 Sep"
+    },
+    "children": [
+      {
+        "type": "FileCard",
+        "props": {
+          "width": "phone"
+        },
+        "children": [
+          {
+            "type": "Header",
+            "props": {
+              "title": "Cervejaria Ramiro",
+              "fact": "Sat 19 Sep, 8 pm"
+            }
+          },
+          {
+            "type": "Group",
+            "props": {
+              "label": "The facts"
+            },
+            "children": [
+              {
+                "type": "Facts",
+                "props": {
+                  "items": [
+                    {
+                      "label": "Hours",
+                      "value": "Tue–Sun 12:00–00:30"
+                    },
+                    {
+                      "label": "Cost",
+                      "value": "€35–55 a head"
+                    },
+                    {
+                      "label": "Reservations",
+                      "value": "None, take a ticket at the door"
+                    },
+                    {
+                      "label": "Pay",
+                      "value": "Cards accepted"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "Callout",
+                "props": {
+                  "title": "Closed Mondays",
+                  "tone": "warning"
+                },
+                "children": [
+                  "If dinner moves, any day but Monday works."
+                ]
+              }
+            ]
+          },
+          {
+            "type": "Closing",
+            "children": [
+              "Nothing is booked."
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

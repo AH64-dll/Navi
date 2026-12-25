@@ -1,0 +1,7 @@
+Anu Bot, https://github.com/AH64-dll/anu-bot
+Revision 25ff3e84f074da3b19db4bc11c1fc3e664648d34
+Upstream Cargo.toml declares the MIT license. The repository contains no
+separate root license file. Copyright remains with the original authors.
+The MIT permission and warranty terms are reproduced in agent-connector-LICENSE.
+Navi includes adapted Rust crates, the web app, services, Docker support
+and skill content. Original notices in the tree continue to apply.

@@ -3,6 +3,7 @@ mod attachment_snapshots;
 mod browser_host;
 mod browser_queue;
 mod chief;
+mod connect;
 mod desk;
 mod detector;
 mod link;
@@ -2108,6 +2109,8 @@ fn main() {
     let result = match args.get(1).map(String::as_str) {
         Some("serve") => serve(),
         Some("native") => native(),
+        Some("connect") => connect::open(&args[2..]),
+        Some("skills") => connect::skills(&args[2..]),
         Some("runtime") => native_runtime::cli(&args[2..]),
         Some("worker") => native_runtime::worker_cli(&args[2..]),
         Some("browser") => native_runtime::browser_cli(&args[2..]),
@@ -2130,6 +2133,8 @@ fn main() {
         }
         other => {
             let text = "navid serve                   run the station daemon
+navid connect [options]       open chat, friends, channels and routines
+navid skills [query]          list or search the bundled skills and site guides
 navid native                  browser native-messaging host
 navid runtime [status|...]    inspect native Rust workspace runtime
 navid worker <name> [...]     run a native Rust worker (agent|bridge|contract|acp|pi-rpc|desktop|windows|voice|hands)

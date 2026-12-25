@@ -1,0 +1,70 @@
+# Rootless Tier 2 browser driver + lazy X11/noVNC desktop sandbox.
+# Build from the repository root:
+#   podman build -f docker/desktop-sandbox/Containerfile -t anu-desktop-sandbox .
+#   docker build -f docker/desktop-sandbox/Containerfile -t anu-desktop-sandbox .
+
+FROM docker.io/library/node:24-bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium \
+    BROWSER_PROFILE_DIR=/data/profile \
+    BROWSER_HEADLESS=true \
+    HOST=127.0.0.1 \
+    PORT=9229 \
+    DISPLAY=:99 \
+    NOVNC_SOCKET=/tmp/novnc.sock \
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    chromium \
+    curl \
+    fonts-liberation \
+    fonts-noto-core \
+    novnc \
+    openbox \
+    procps \
+    scrot \
+    socat \
+    websockify \
+    x11vnc \
+    xdotool \
+    xvfb \
+  && rm -rf /var/lib/apt/lists/*
+
+# Create unprivileged user `anu` (avoiding UID 1000 used by the base image's `node` user).
+RUN groupadd --gid 10001 anu \
+  && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash anu \
+  && mkdir -p /app/browser-driver /data/profile /tmp/anu-desktop /tmp/.X11-unix \
+  && chmod 1777 /tmp/.X11-unix \
+  && chown -R anu:anu /app/browser-driver /data /tmp/anu-desktop
+
+WORKDIR /app/browser-driver
+
+# Install and compile the browser-driver service without running lifecycle scripts.
+COPY --chown=anu:anu services/browser-driver/package.json services/browser-driver/package-lock.json services/browser-driver/tsconfig.json ./
+RUN npm ci --ignore-scripts
+
+COPY --chown=anu:anu services/browser-driver/src ./src
+RUN npm run build \
+  && npm prune --omit=dev --ignore-scripts \
+  && chown -R anu:anu /app/browser-driver
+
+# Install sandbox entrypoint and lazy desktop control helpers.
+COPY docker/desktop-sandbox/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY docker/desktop-sandbox/start-desktop.sh /usr/local/bin/start-desktop.sh
+COPY docker/desktop-sandbox/stop-desktop.sh /usr/local/bin/stop-desktop.sh
+COPY docker/desktop-sandbox/desktop-action.sh /usr/local/bin/desktop-action.sh
+RUN chmod 0755 \
+    /usr/local/bin/entrypoint.sh \
+    /usr/local/bin/start-desktop.sh \
+    /usr/local/bin/stop-desktop.sh \
+    /usr/local/bin/desktop-action.sh
+
+USER anu
+WORKDIR /app/browser-driver
+
+VOLUME ["/data/profile"]
+EXPOSE 9229
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

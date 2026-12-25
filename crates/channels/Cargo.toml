@@ -1,0 +1,27 @@
+[package]
+name = "anu-channels"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anu-core.workspace = true
+anu-runtime.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+hex.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+url.workspace = true
+whatsapp-rust.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

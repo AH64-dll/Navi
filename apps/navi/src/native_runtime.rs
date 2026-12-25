@@ -177,6 +177,7 @@ fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
 struct TextStreamingClient<W> {
     http: navi_ai::http_client::LlmHttpClient,
     out: W,
+    references: String,
 }
 
 impl<W: Write> navi_agent::agent_loop::ModelClient for TextStreamingClient<W> {
@@ -186,10 +187,11 @@ impl<W: Write> navi_agent::agent_loop::ModelClient for TextStreamingClient<W> {
         messages: &[navi_types::Message],
         tools: &[navi_types::ToolDefinition],
     ) -> navi_types::NaviResult<navi_types::Message> {
+        let system=format!("{system}{}", self.references);
         let mut output = Ok(());
         let message =
             self.http
-                .complete_streaming(Some(system), messages, tools, &mut |event| {
+                .complete_streaming(Some(&system), messages, tools, &mut |event| {
                     if output.is_ok() {
                         output = write_text_delta(&mut self.out, event);
                     }
@@ -368,6 +370,7 @@ fn run_native_agent_worker(args: &[String]) -> crate::Result<()> {
     let mut client = TextStreamingClient {
         http: navi_ai::http_client::LlmHttpClient::new(endpoint),
         out: std::io::stdout(),
+        references: crate::connect::context(ask.prompt),
     };
     let reply = navi_agent::native_harness::run_text_only_worker_turn(&mut client, ask.prompt)
         .map_err(|e| e.to_string())?

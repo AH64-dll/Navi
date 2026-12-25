@@ -1,0 +1,1 @@
+- On `/rentals/`, a `searchQueryState` without the full rental flag set from urls.md silently shows homes for sale or no results.

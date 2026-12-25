@@ -1,10 +1,11 @@
 [package]
 name = "navid"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 publish = false
 
 [dependencies]
+navi-skills.workspace = true
 libc.workspace = true
 rusqlite.workspace = true
 serde.workspace = true

@@ -1,0 +1,1 @@
+- Location defaults to the IP metro; put the city in `term`, or keep `metroId` from a URL the site made.

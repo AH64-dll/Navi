@@ -108,7 +108,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-start", action="store_true", help="Compatibility flag: installing never starts a workspace")
     parser.add_argument("--binary", type=Path, help="Install this prebuilt Linux navid instead of rebuilding with Cargo")
+    parser.add_argument("--companion", type=Path, help="Install a matching prebuilt anu-bot")
+    parser.add_argument("--tunnel", type=Path, help="Install the matching cloudflared for temporary online relays")
     args = parser.parse_args()
+    for extra in (args.companion, args.tunnel):
+        if extra and not (extra.is_file() and os.access(extra, os.X_OK)):
+            parser.error(f"Expected an executable file at {extra}")
     binary = DATA / "bin/navid"
     if args.binary is None:
         # A source build cannot reuse another local user's predictable /tmp
@@ -116,16 +121,33 @@ def main():
         with tempfile.TemporaryDirectory(prefix="navi-install-build-") as temporary:
             target = Path(os.environ["CARGO_TARGET_DIR"]).absolute() if os.environ.get("CARGO_TARGET_DIR") else Path(temporary)
             subprocess.run(
-                ["cargo", "build", "--release", "--locked", "-p", "navid", "--manifest-path",
+                ["cargo", "build", "--release", "--locked", "-p", "navid", "-p", "anu-bot", "--manifest-path",
                  str(ROOT.parents[1] / "Cargo.toml"), "--target-dir", str(target)],
                 check=True,
             )
             install_executable(target / "release/navid", binary)
+            install_executable(target / "release/anu-bot", binary.with_name("anu-bot"))
     else:
         source = args.binary.resolve()
         if not source.is_file() or not os.access(source, os.X_OK):
             parser.error("--binary must point to an executable navid from your release")
         install_executable(source, binary)
+    if args.companion:
+        install_executable(args.companion.resolve(), binary.with_name("anu-bot"))
+    if args.tunnel:
+        install_executable(args.tunnel.resolve(), binary.with_name("cloudflared"))
+    skills = ROOT.parents[1] / "skills"
+    if skills.is_dir():
+        with tempfile.TemporaryDirectory(prefix=".skills-", dir=binary.parent) as td:
+            link = Path(td) / "skills"
+            link.symlink_to(skills, target_is_directory=True)
+            link.replace(binary.with_name("skills"))
+    if binary.with_name("anu-bot").is_file():
+        connect = Path.home() / ".local/bin/navi-connect"
+        write(connect, "#!/bin/sh\nexec " + shlex.quote(str(binary)) + ' connect "$@"\n', True)
+        write(Path.home() / ".local/share/applications/navi-connect.desktop",
+              "[Desktop Entry]\nType=Application\nName=Navi Connect\nComment=Chat, friends, messaging and routines\n"
+              f"Exec={desktop_exec(connect)}\nTerminal=false\nCategories=Network;Utility;\n")
     launcher = Path.home() / ".local/bin/navi-station"
     script = ("#!/bin/sh\n"
               f"export NAVI_APP_DIR={shlex.quote(str(ROOT))}\n"

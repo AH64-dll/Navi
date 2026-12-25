@@ -10,20 +10,27 @@ members = [
     "crates/navi-sandbox",
     "crates/navi-hands",
     "apps/navi",
+    "crates/navi-skills",
+    "crates/peer-protocol",
+    "crates/peer-hub",
+    "crates/core",
+    "crates/brains",
+    "crates/runtime",
+    "crates/channels",
+    "crates/sandbox",
+    "crates/app",
 ]
-exclude = ["rust"]
 
 [workspace.package]
+version = "0.2.0"
 edition = "2024"
-version = "0.1.0"
+license = "MIT"
 publish = false
 
 [workspace.dependencies]
-libc = "=0.2.177"
-rusqlite = { version = "=0.32.1", features = ["bundled"] }
-serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = "=1.0.145"
+libc = "0.2.177"
 ureq = "=2.12.1"
+navi-skills = { path = "crates/navi-skills" }
 navi-types = { path = "crates/navi-types" }
 navi-ai = { path = "crates/navi-ai" }
 navi-agent = { path = "crates/navi-agent" }
@@ -33,6 +40,83 @@ navi-browser = { path = "crates/navi-browser" }
 navi-sandbox = { path = "crates/navi-sandbox" }
 navi-hands = { path = "crates/navi-hands" }
 
+# Internal crates
+protocol = { path = "crates/peer-protocol" }
+hub = { path = "crates/peer-hub" }
+anu-core = { path = "crates/core" }
+anu-brains = { path = "crates/brains" }
+anu-runtime = { path = "crates/runtime" }
+anu-channels = { path = "crates/channels" }
+anu-sandbox = { path = "crates/sandbox" }
+
+# Async runtime & utilities
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "process", "io-util", "io-std", "net", "fs"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
+futures-util = "0.3.34"
+async-trait = "0.1.89"
+
+# Serialization & schemas
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+# Errors & logging
+thiserror = "2.0.21"
+anyhow = "1.0.105"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+
+# Identifiers, time & crypto
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+chrono = { version = "0.4.45", features = ["serde"] }
+chrono-tz = "0.10.4"
+rand = "0.10.4"
+sha2 = "0.11.2"
+subtle = "2.6.1"
+base64 = "0.23.1"
+hex = "0.4.3"
+aes-gcm = "0.11.1"
+argon2 = "0.6.0"
+secrecy = "0.8.0"
+
+# Concurrency, regex, paths, OS & QR
+dashmap = "6.1.0"
+regex = "1.13.2"
+url = "2.5.9"
+tempfile = "3.27.0"
+fs2 = "0.4.3"
+dunce = "1.0.5"
+qrcode = "0.15.0"
+cel-interpreter = "0.10.0"
+
+# HTTP, WebSocket, embedded assets & CLI
+axum = { version = "0.8.9", features = ["ws", "macros"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots","rustls-tls-native-roots"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "stream", "multipart"] }
+rust-embed = { version = "8.14.0", features = ["debug-embed"] }
+clap = { version = "4.6.10", features = ["derive"] }
+
+# Storage (shared libsqlite3-sys 0.40 with whatsapp-rust 0.8.0)
+rusqlite = { version = "0.42.0", features = ["bundled", "fallible_uint"] }
+r2d2 = "0.8.10"
+r2d2_sqlite = "0.37.2"
+
+# WhatsApp Web multi-device (pure Rust)
+whatsapp-rust = { version = "0.8.0", default-features = false, features = ["sqlite-storage", "sqlite-storage-bundled", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native"] }
+
+# Anti-bloat dev & release profiles
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = 0
+
 [profile.release]
 strip = true
 lto = "thin"
+
+[profile.dist]
+inherits = "release"
+lto = false
+opt-level = 2
+codegen-units = 16

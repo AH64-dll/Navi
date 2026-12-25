@@ -1,0 +1,16 @@
+{
+  "root": {
+    "type": "ProductImage",
+    "props": {
+      "number": 1,
+      "title": "Carry On Light Expandable",
+      "brand": "July",
+      "price": "£215",
+      "footer": "18 Sep 2026",
+      "photo": {
+        "src": "https://images.july-cdn.com/cdn-cgi/image/width=1200,format=auto,quality=70,fit=scale-down/https://july-cms-images.s3.ap-southeast-2.amazonaws.com/COL_Sand_1_6cbb4d75fe.png",
+        "alt": "Sand carry-on"
+      }
+    }
+  }
+}

@@ -1,0 +1,1 @@
+- Mac compare `modelList` with wrong-case slugs silently shows the default models.
