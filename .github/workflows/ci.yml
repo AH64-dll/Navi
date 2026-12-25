@@ -1,0 +1,40 @@
+name: Navi Linux
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: navi-linux-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+      - name: Locked Rust build and tests
+        run: |
+          cargo build --locked --workspace
+          cargo test --locked --workspace --no-fail-fast
+          ./target/debug/navid --version
+          ./target/debug/navid runtime status
+      - name: Rebuild current browser and station assets
+        run: |
+          npm ci --prefix apps/navi --workspaces=false --ignore-scripts --no-audit --no-fund
+          node apps/navi/scripts/bundle.mjs
+          git diff --exit-code -- apps/navi/browser apps/navi/ui/scene.bundle.js
+      - name: Repeatable non-network smoke tests
+        run: |
+          python3 -B scripts/qa-navi/cli-contract.py target/debug/navid
+          node scripts/qa-navi/browser-loop.mjs . 32
+          python3 -B scripts/qa-navi/workspace-contract.py . target/debug/navid
+          node apps/navi/scripts/test_station_controls.cjs

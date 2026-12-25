@@ -1,0 +1,31 @@
+# Opt-in example, not installed or run. Use only after reviewing code and authorizing the CI run.
+# Provision an EMPTY, ephemeral Linux VM runner. Do not give it access to personal files or secrets.
+# A distro-packaged non-Snap system Firefox, supported bubblewrap user namespaces,
+# tmux, Python, Rust (edition 2024), Node >=22, GTK3/WebKit2GTK4.1 and Xvfb are prerequisites.
+name: Navi private Linux qualification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: [self-hosted, linux, x64, navi-disposable-qa]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Locked build and ordinary tests including Unix sockets
+        env:
+          CARGO_BUILD_JOBS: "2"
+        run: |
+          cargo build --workspace --locked
+          cargo test --workspace --locked --no-fail-fast
+      - name: Public CLI in empty HOME; controlled extension benchmark
+        run: |
+          python3 -B scripts/qa-navi/cli-contract.py target/debug/navid
+          node scripts/qa-navi/browser-loop.mjs . 32
+      - name: Require a scoped Linux station and a real Firefox action + readback
+        run: python3 -B scripts/qa-navi/workspace-contract.py . target/debug/navid --qualify-native
+# Do not add unreviewed pull-request triggers or restore a developer's browser profile.
+# This gate does not measure throughput on the Victus and does not stand in for a visual UI review.

@@ -1,0 +1,24 @@
+{
+  "baseline": {
+    "git": "4a8793f292581e9852a3caffc20195fd59eb4d14",
+    "runs": 32,
+    "warmups": 2,
+    "median_ms": 164.39,
+    "p95_ms": 323.57,
+    "max_ms": 348.25,
+    "responded": 32,
+    "wait_capable": false
+  },
+  "interim": {
+    "background_js_sha256": "101a1c16d6344e8cfa5404558d5e0e3f751764b94601c1c86d868cc914aec1ff",
+    "content_js_sha256": "435710dbd8b2737bf79233889dd1d776f5c14503cdc6a8eba4f5b4d609011434",
+    "runs": 32,
+    "warmups": 2,
+    "median_ms": 0.7,
+    "p95_ms": 11.09,
+    "max_ms": 62.4,
+    "responded": 32,
+    "wait_capable": true
+  },
+  "method": "Pre-restart independent run, same seeded pacing and alternating 32 Open/Close Settings actions; two warmups. Real shipped browser bundles and wall clock, in-process Node DOM and native port emulation. Each changed state was verified in the next observation. Stale, expired and detached targets refused; synthetic password and URL query not transmitted. Not end-to-end, Firefox, native Linux GUI, model, or hardware latency. Available recorded summaries; raw numbers lost when workspace reset. Re-run script for new raw numbers."
+}

@@ -1,0 +1,22 @@
+# Navi independent Linux qualification
+
+Run from a local checkout, using a fresh test account on Linux. Do not expose real browser profiles, account secrets or desktop data. No vendor login or external inference is required. All tests use generated fixture text. No remote CI run is requested by these scripts.
+
+1. Build: `cargo build --locked --workspace` (add `--offline` with an already populated official Cargo cache). Save `cargo test --locked --workspace --no-fail-fast` output; don't classify failing native tests as passes.
+2. Public CLI and MCP over stdio: `python3 scripts/qa-navi/cli-contract.py target/debug/navid`. Includes empty profile, handshake, tools/list, daemon-down reporting and invalid method. Doing this does not establish paid-model/vendor integration.
+3. Shipped extension protocol: `node scripts/qa-navi/browser-loop.mjs . 32`. Runs **actual bundled** background/content scripts with an emulated native port/tab/Settings page, 2 warmups and 32 alternating clicks. Verify changed observed button and exactly one action, reject expired/stale/detached targets. Wall time, seeded intervals, synthetic values. It is **not** Firefox, voice, real transport or hardware latency.
+4. Mode chooser: `python3 -B scripts/qa-navi/workspace-contract.py . target/debug/navid`. Runs real decline path (Python-level network/exec audit and empty HOME postcondition), current runtime probe, plus injected-platform testing for Yes/No and This PC. A mock is never a native pass.
+5. Actual private Linux acceptance: in a throwaway Linux test account with supported system Firefox/Firefox ESR, tmux, bubblewrap and kernel user namespaces already installed, run `python3 -B scripts/qa-navi/workspace-contract.py . target/debug/navid --qualify-native`. No installer is invoked. This demands positive native namespace/daemon identity, a real fresh browser profile, actual Settings action/readback and Stop. No changing host security policy to force acceptance. Exit 2 means the native gate is BLOCKED, not passed. This Firefox path is a controlled practice screen and not validation of cloud login, general browsing or every extension.
+6. Manual fresh-test-account checks (only on a supported graphical Linux workstation): launch the station chooser, decline optional install, select This PC and verify genuine personal-mode tag with empty test HOME. Try each responsive control, Stop in-flight and verify no subsequent action. No real accounts. Record exact environment, timings, command/error and resulting screen. Windows/Victus is a *separate* acceptance run.
+7. Collect notices: `cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /tmp/navi-deps.json`; `python3 scripts/qa-navi/notices.py /tmp/navi-deps.json . Navi-Linux-Dependency-Notices.zip`. The archive covers Rust/selected vendored libraries, not artwork/licensing for the entire upstream monorepo.
+
+If the environment blocks private Unix listeners, graphical display or kernel namespaces, report them explicitly. Do not switch a Sandbox request into This PC, treat an emulator as native, or count a failing or skipped test as passed.
+
+For private CI, see `native-workflow.yml.example`. It is an inert template; there is no native runner attached and no workflow was dispatched. Use a team-owned *ephemeral* Linux VM and reviewed revisions only. Generic hosted Ubuntu runners are not evidence of working bubblewrap namespaces or a usable in-sandbox Firefox; the native qualification fails explicitly if prerequisites are absent.
+
+## Additional bounded checks
+
+- `node scripts/qa-navi/chromium-dom.cjs .`: real protected headless Chromium and offline fixture; set NAVI_TEST_CHROMIUM and NAVI_TEST_PLAYWRIGHT to locally installed tools. The extension message port is simulated.
+- `python3 -B scripts/qa-navi/stream-release.py /absolute/path/to/navid` and `python3 -B scripts/qa-navi/stream-failure.py /absolute/path/to/navid`: real Navi worker and a synthetic loopback provider, no actual credentials or paid model.
+- `NAVI_TEST_BINARY=/absolute/path/to/navid python3 -B apps/navi/scripts/test_workspace_real.py`: sandboxed Firefox, restart & fictional cookie, separation between two distinct temporary profiles; exit 77 means **not run**.
+- For distribution integrity use `sha256sum -c SHA256SUMS` from inside the extracted artifact, plus `archive-check.py` and `archive-privacy.py` on the ZIP. The privacy heuristics are not a general security audit.

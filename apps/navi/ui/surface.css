@@ -1,0 +1,53 @@
+*{box-sizing:border-box}
+:root{
+  color-scheme:dark;
+  --serif:"Nimbus Roman","Liberation Serif","Times New Roman",serif;
+  --type:"Nimbus Mono PS","Courier New",monospace;
+  --ice:#d6e6ff;--aqua:#8dffe0;--cyan:#7fdcff;--lav:#c9c3f5;
+  --edge:rgba(150,205,255,.55);
+  /* Two surfaces, two jobs. Persistent panels are opaque enough that --ice keeps a
+     contrast ratio of 7:1 or better against the brightest scene frame and never
+     re-blur the animation underneath; only dialogs and the toast show the scene. */
+  --surface-panel:linear-gradient(150deg,#0f1b5e,#040a34);
+  --surface-overlay:linear-gradient(150deg,rgba(17,30,104,.82),rgba(3,8,45,.86));
+}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#020636;color:var(--ice);font-family:var(--type)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:1px solid var(--aqua);outline-offset:5px}
+
+/* The attribute must beat every author `display`: otherwise `hidden` only flips a DOM
+   property while the panel stays painted (BUG-033). */
+[hidden]{display:none!important}
+
+/* The stage fills the window; the artwork is framed by #stage-region, so the backdrop
+   stays full-bleed while the composition follows its cell. No opacity transition: the
+   scene writes the dimmed value itself, once per change (BUG-020). */
+#field{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;background:#020636}
+/* Above the canvas, below every panel: the CRT texture belongs to the artwork, not to
+   the text (BUG-027). The boot overlay carries its own copy below. */
+.scan{position:fixed;inset:0;pointer-events:none;z-index:1;
+  background:repeating-linear-gradient(180deg,rgba(0,0,30,.13) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+
+/* Boot: Copland navy, then the title fades. The overlay owns the boot scanlines. */
+#boot{position:fixed;inset:0;z-index:30;display:flex;align-items:flex-end;justify-content:center;padding-bottom:17vh;pointer-events:none;transition:opacity .6s}
+#boot::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(180deg,rgba(0,0,20,.22) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+.boot-title{position:relative;text-align:center;opacity:0;animation:title-in 1.1s ease-out forwards}
+.boot-title b{display:block;font:italic 700 clamp(28px,3.6vw,50px) var(--serif);color:#d0d8f6;letter-spacing:.5px;text-shadow:0 0 14px rgba(150,180,255,.45),2px 2px 0 #1a2256}
+.boot-title i{display:block;margin-top:8px;font:italic 700 clamp(13px,1.35vw,19px) var(--serif);color:#a9b3dc;letter-spacing:.5px;text-shadow:1px 1px 0 #1a2256}
+@keyframes title-in{from{opacity:0;filter:blur(3px)}to{opacity:1;filter:blur(0)}}
+body.booting .chat,body[data-phase=boot] .chat{opacity:0}
+body.booted #boot,body[data-phase=live] #boot{opacity:0}
+body.booted .chat,body[data-phase=live] .chat{animation:fade-in .6s ease-out backwards}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+
+/* Still means "static", never "invisible": animations snap to their final fill
+   instead of being removed, which used to leave the boot title at opacity 0
+   (BUG-030). Infinite animations run once so nothing strobes. */
+body.still *,body.still *::before,body.still *::after{
+  animation-delay:0s!important;animation-duration:.001s!important;animation-iteration-count:1!important;
+  animation-play-state:running!important;transition-duration:0s!important}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    animation-delay:0s!important;animation-duration:.001s!important;animation-iteration-count:1!important;
+    transition-duration:0s!important}
+}

@@ -1,0 +1,1179 @@
+{
+ "events": [
+  "form.cancelled",
+  "form.created",
+  "form.replied",
+  "permission.asked",
+  "permission.replied",
+  "session.execution.failed",
+  "session.execution.interrupted",
+  "session.execution.started",
+  "session.execution.succeeded",
+  "session.reasoning.delta",
+  "session.reasoning.ended",
+  "session.reasoning.started",
+  "session.step.ended",
+  "session.step.started",
+  "session.step.streamed",
+  "session.text.delta",
+  "session.text.ended",
+  "session.text.started",
+  "session.tool.called",
+  "session.tool.failed",
+  "session.tool.input.ended",
+  "session.tool.input.started",
+  "session.tool.progress",
+  "session.tool.success",
+  "session.usage.updated",
+  "shell.created",
+  "shell.exited"
+ ],
+ "opencode": "2.2.5",
+ "operations": {
+  "agent.get": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/agent/{agentID}"
+  },
+  "agent.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/agent"
+  },
+  "command.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/command"
+  },
+  "config.get": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/config"
+  },
+  "credential.activate": {
+   "body": null,
+   "method": "POST",
+   "path": "/api/credential/{credentialID}/activate"
+  },
+  "credential.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/credential"
+  },
+  "event.subscribe": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/event"
+  },
+  "experimental.config.update": {
+   "body": {
+    "$ref": "#/components/schemas/Config.Patch"
+   },
+   "method": "PATCH",
+   "path": "/api/experimental/config"
+  },
+  "experimental.mcp.add": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "config": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Mcp.LocalConfigEncoded"
+       },
+       {
+        "$ref": "#/components/schemas/Mcp.RemoteConfigEncoded"
+       }
+      ]
+     }
+    },
+    "required": [
+     "config"
+    ],
+    "type": "object"
+   },
+   "method": "PUT",
+   "path": "/api/experimental/mcp/{server}"
+  },
+  "experimental.mcp.connect": {
+   "body": null,
+   "method": "POST",
+   "path": "/api/experimental/mcp/{server}/connect"
+  },
+  "experimental.mcp.disconnect": {
+   "body": null,
+   "method": "POST",
+   "path": "/api/experimental/mcp/{server}/disconnect"
+  },
+  "experimental.mcp.remove": {
+   "body": null,
+   "method": "DELETE",
+   "path": "/api/experimental/mcp/{server}"
+  },
+  "experimental.session.stats": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/experimental/session/stats"
+  },
+  "experimental.usage.limits": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/experimental/usage/limits"
+  },
+  "integration.connect.key": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "answer": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Form.Answer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "key": {
+      "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "key"
+    ],
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/integration/{integrationID}/connect/key"
+  },
+  "integration.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/integration"
+  },
+  "integration.oauth.complete": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/integration/{integrationID}/connect/oauth/{attemptID}/complete"
+  },
+  "integration.oauth.connect": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "answer": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Form.Answer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "methodID": {
+      "$ref": "#/components/schemas/Integration.MethodID"
+     }
+    },
+    "required": [
+     "methodID"
+    ],
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/integration/{integrationID}/connect/oauth"
+  },
+  "integration.oauth.status": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/integration/{integrationID}/connect/oauth/{attemptID}"
+  },
+  "mcp.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/mcp"
+  },
+  "model.default": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/model/default"
+  },
+  "model.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/model"
+  },
+  "permission.request.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/permission/request"
+  },
+  "permission.saved.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/permission/saved"
+  },
+  "permission.saved.remove": {
+   "body": null,
+   "method": "DELETE",
+   "path": "/api/permission/saved/{id}"
+  },
+  "permission.saved.update": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "action": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "resource": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "method": "PATCH",
+   "path": "/api/permission/saved/{id}"
+  },
+  "plugin.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/plugin"
+  },
+  "plugin.update": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "targets": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "targets"
+    ],
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/plugin/update"
+  },
+  "provider.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/provider"
+  },
+  "server.info": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/info"
+  },
+  "session.active": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/session/active"
+  },
+  "session.command": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "agents": {
+      "items": {
+       "$ref": "#/components/schemas/Prompt.AgentAttachment"
+      },
+      "type": "array"
+     },
+     "delivery": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Session.Inbox.Delivery"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/PromptInput.FileAttachment"
+      },
+      "type": "array"
+     },
+     "name": {
+      "type": "string"
+     },
+     "skills": {
+      "items": {
+       "$ref": "#/components/schemas/PromptInput.SkillAttachment"
+      },
+      "type": "array"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "text"
+    ],
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/session/{sessionID}/command"
+  },
+  "session.compact": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "delivery": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Session.Inbox.Delivery"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Session.Message.ID"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/session/{sessionID}/compact"
+  },
+  "session.create": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "agent": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Agent.ID"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Session.ID"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "location": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Location.PublicRef"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "metadata": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Session.Metadata"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "model": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Model.Ref"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "parentID": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Session.ID"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "permissions": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Permission.Ruleset"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/session"
+  },
+  "session.fork": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "before": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Session.Message.ID"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/session/{sessionID}/fork"
+  },
+  "session.form.cancel": {
+   "body": null,
+   "method": "DELETE",
+   "path": "/api/session/{sessionID}/form/{formID}"
+  },
+  "session.form.reply": {
+   "body": {
+    "$ref": "#/components/schemas/Form.Reply"
+   },
+   "method": "POST",
+   "path": "/api/session/{sessionID}/form/{formID}/reply"
+  },
+  "session.get": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/session/{sessionID}"
+  },
+  "session.interrupt": {
+   "body": null,
+   "method": "POST",
+   "path": "/api/session/{sessionID}/interrupt"
+  },
+  "session.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/session"
+  },
+  "session.message.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/session/{sessionID}/message"
+  },
+  "session.permission.reply": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "decision": {
+      "$ref": "#/components/schemas/Permission.Reply"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "decision"
+    ],
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/session/{sessionID}/permission/{requestID}/reply"
+  },
+  "session.prompt": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "agents": {
+      "items": {
+       "$ref": "#/components/schemas/Prompt.AgentAttachment"
+      },
+      "type": "array"
+     },
+     "delivery": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Session.Inbox.Delivery"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/PromptInput.FileAttachment"
+      },
+      "type": "array"
+     },
+     "id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Session.Message.ID"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "metadata": {
+      "type": "object"
+     },
+     "resume": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "skills": {
+      "items": {
+       "$ref": "#/components/schemas/PromptInput.SkillAttachment"
+      },
+      "type": "array"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/session/{sessionID}/prompt"
+  },
+  "session.remove": {
+   "body": null,
+   "method": "DELETE",
+   "path": "/api/session/{sessionID}"
+  },
+  "session.switchAgent": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "agent": {
+      "$ref": "#/components/schemas/Agent.ID"
+     }
+    },
+    "required": [
+     "agent"
+    ],
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/session/{sessionID}/agent"
+  },
+  "session.switchModel": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "model": {
+      "$ref": "#/components/schemas/Model.Ref"
+     }
+    },
+    "required": [
+     "model"
+    ],
+    "type": "object"
+   },
+   "method": "POST",
+   "path": "/api/session/{sessionID}/model"
+  },
+  "session.update": {
+   "body": {
+    "additionalProperties": false,
+    "properties": {
+     "archived": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Archive the session with true or restore it with false. Repeating the current state is a no-op."
+     },
+     "metadata": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Session.Metadata"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "permissions": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Permission.Ruleset"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "method": "PATCH",
+   "path": "/api/session/{sessionID}"
+  },
+  "skill.list": {
+   "body": null,
+   "method": "GET",
+   "path": "/api/skill"
+  }
+ },
+ "schemas": {
+  "AbsolutePath": {
+   "type": "string"
+  },
+  "Agent.ID": {
+   "type": "string"
+  },
+  "Config.Patch": {
+   "additionalProperties": false,
+   "properties": {
+    "shell": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "shell"
+   ],
+   "type": "object"
+  },
+  "Form.Answer": {
+   "additionalProperties": {
+    "$ref": "#/components/schemas/Form.Value"
+   },
+   "type": "object"
+  },
+  "Form.Reply": {
+   "additionalProperties": false,
+   "properties": {
+    "answer": {
+     "$ref": "#/components/schemas/Form.Answer"
+    }
+   },
+   "required": [
+    "answer"
+   ],
+   "type": "object"
+  },
+  "Form.Value": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "number"
+    },
+    {
+     "enum": [
+      "Infinity",
+      "-Infinity",
+      "NaN"
+     ],
+     "type": "string"
+    },
+    {
+     "type": "boolean"
+    },
+    {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   ]
+  },
+  "Integration.MethodID": {
+   "type": "string"
+  },
+  "Location.PublicRef": {
+   "additionalProperties": false,
+   "properties": {
+    "directory": {
+     "$ref": "#/components/schemas/AbsolutePath"
+    }
+   },
+   "required": [
+    "directory"
+   ],
+   "type": "object"
+  },
+  "Mcp.LocalConfigEncoded": {
+   "additionalProperties": false,
+   "properties": {
+    "codemode": {
+     "type": "boolean"
+    },
+    "command": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "cwd": {
+     "type": "string"
+    },
+    "disabled": {
+     "type": "boolean"
+    },
+    "environment": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "type": "object"
+    },
+    "protocol": {
+     "$ref": "#/components/schemas/Mcp.Protocol"
+    },
+    "timeout": {
+     "additionalProperties": false,
+     "properties": {
+      "catalog": {
+       "exclusiveMinimum": 0,
+       "maximum": 9007199254740991,
+       "type": "integer"
+      },
+      "execution": {
+       "exclusiveMinimum": 0,
+       "maximum": 9007199254740991,
+       "type": "integer"
+      },
+      "startup": {
+       "exclusiveMinimum": 0,
+       "maximum": 9007199254740991,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    },
+    "type": {
+     "enum": [
+      "local"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "command"
+   ],
+   "type": "object"
+  },
+  "Mcp.OAuthConfigEncoded": {
+   "additionalProperties": false,
+   "properties": {
+    "auth_server_metadata_url": {
+     "type": "string"
+    },
+    "callback_port": {
+     "maximum": 65535,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "client_id": {
+     "type": "string"
+    },
+    "client_secret": {
+     "type": "string"
+    },
+    "redirect_uri": {
+     "type": "string"
+    },
+    "scope": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "Mcp.Protocol": {
+   "description": "MCP protocol negotiation. \"legacy\" (default) opens with the initialize handshake and speaks protocol revisions up to 2025-11-25. \"auto\" probes for the 2026-07-28 revision and falls back to legacy when the server does not support it. \"2026-07-28\" requires that revision and fails otherwise.",
+   "enum": [
+    "legacy",
+    "auto",
+    "2026-07-28"
+   ],
+   "type": "string"
+  },
+  "Mcp.RemoteConfigEncoded": {
+   "additionalProperties": false,
+   "properties": {
+    "codemode": {
+     "type": "boolean"
+    },
+    "disabled": {
+     "type": "boolean"
+    },
+    "headers": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "type": "object"
+    },
+    "oauth": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/Mcp.OAuthConfigEncoded"
+      },
+      {
+       "enum": [
+        false
+       ],
+       "type": "boolean"
+      }
+     ]
+    },
+    "protocol": {
+     "$ref": "#/components/schemas/Mcp.Protocol"
+    },
+    "timeout": {
+     "additionalProperties": false,
+     "properties": {
+      "catalog": {
+       "exclusiveMinimum": 0,
+       "maximum": 9007199254740991,
+       "type": "integer"
+      },
+      "execution": {
+       "exclusiveMinimum": 0,
+       "maximum": 9007199254740991,
+       "type": "integer"
+      },
+      "startup": {
+       "exclusiveMinimum": 0,
+       "maximum": 9007199254740991,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    },
+    "type": {
+     "enum": [
+      "remote"
+     ],
+     "type": "string"
+    },
+    "url": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "url"
+   ],
+   "type": "object"
+  },
+  "Model.Ref": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "providerID": {
+     "$ref": "#/components/schemas/Provider.ID"
+    },
+    "variant": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "providerID"
+   ],
+   "type": "object"
+  },
+  "Permission.Effect": {
+   "enum": [
+    "allow",
+    "deny",
+    "ask"
+   ],
+   "type": "string"
+  },
+  "Permission.Reply": {
+   "enum": [
+    "once",
+    "always",
+    "reject"
+   ],
+   "type": "string"
+  },
+  "Permission.Rule": {
+   "additionalProperties": false,
+   "properties": {
+    "action": {
+     "type": "string"
+    },
+    "effect": {
+     "$ref": "#/components/schemas/Permission.Effect"
+    },
+    "resource": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "action",
+    "resource",
+    "effect"
+   ],
+   "type": "object"
+  },
+  "Permission.Ruleset": {
+   "items": {
+    "$ref": "#/components/schemas/Permission.Rule"
+   },
+   "type": "array"
+  },
+  "Prompt.AgentAttachment": {
+   "additionalProperties": false,
+   "properties": {
+    "mention": {
+     "$ref": "#/components/schemas/Prompt.Mention"
+    },
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  },
+  "Prompt.FileSource": {
+   "anyOf": [
+    {
+     "additionalProperties": false,
+     "properties": {
+      "type": {
+       "enum": [
+        "inline"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "type"
+     ],
+     "type": "object"
+    },
+    {
+     "additionalProperties": false,
+     "properties": {
+      "type": {
+       "enum": [
+        "uri"
+       ],
+       "type": "string"
+      },
+      "uri": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "type",
+      "uri"
+     ],
+     "type": "object"
+    }
+   ]
+  },
+  "Prompt.Mention": {
+   "additionalProperties": false,
+   "properties": {
+    "end": {
+     "type": "number"
+    },
+    "start": {
+     "type": "number"
+    },
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "start",
+    "end",
+    "text"
+   ],
+   "type": "object"
+  },
+  "PromptInput.FileAttachment": {
+   "additionalProperties": false,
+   "properties": {
+    "description": {
+     "type": "string"
+    },
+    "mention": {
+     "$ref": "#/components/schemas/Prompt.Mention"
+    },
+    "name": {
+     "type": "string"
+    },
+    "source": {
+     "$ref": "#/components/schemas/Prompt.FileSource"
+    },
+    "uri": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "uri"
+   ],
+   "type": "object"
+  },
+  "PromptInput.SkillAttachment": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "$ref": "#/components/schemas/Skill.ID"
+    },
+    "mention": {
+     "$ref": "#/components/schemas/Prompt.Mention"
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "type": "object"
+  },
+  "Provider.ID": {
+   "type": "string"
+  },
+  "Session.ID": {
+   "pattern": "^ses",
+   "type": "string"
+  },
+  "Session.Inbox.Delivery": {
+   "enum": [
+    "steer",
+    "queue"
+   ],
+   "type": "string"
+  },
+  "Session.Message.ID": {
+   "pattern": "^msg_",
+   "type": "string"
+  },
+  "Session.Metadata": {
+   "type": "object"
+  },
+  "Skill.ID": {
+   "type": "string"
+  }
+ }
+}

@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'none'">
+  <title>Navi</title>
+  <link rel="stylesheet" href="surface.css">
+  <link rel="stylesheet" href="station.css">
+  <link rel="stylesheet" href="vendor/xterm.css">
+  <link rel="stylesheet" href="aero.css">
+  <link rel="stylesheet" href="station-controls.css">
+</head>
+<body class="booting">
+  <canvas id="field" aria-hidden="true"></canvas><div class="scan" aria-hidden="true"></div>
+
+  <!-- L0 shell: one fixed grid, areas strip / stage / dock / graph / composer. The
+       canvas stays full-bleed behind it and #stage-region is a measurement cell, so
+       every panel has a cell of its own and none can be positioned over another. -->
+  <div id="shell">
+    <!-- The strip: the project and its sessions on the left, the active project's
+         progress on the right. Both share the strip row; neither covers the stage. -->
+    <div id="strip" class="strip">
+      <section id="sessions" class="sessions panel" aria-label="Harness sessions" hidden>
+        <!-- The active project is this window's own state (BUG-090): the switcher
+             shows its name and path state, and Ctrl+1..9 selects by position. -->
+        <div id="project-switcher" class="project-switcher"></div>
+      </section>
+      <section id="progress-hud" class="progress-hud panel" aria-label="Project progress" data-state="unknown" hidden>
+        <button type="button" id="hud-open" class="hud-main" aria-controls="graph-region" aria-expanded="false">
+          <span class="hud-text">
+            <span class="hud-label">Progress<span id="hud-stale" class="hud-stale" hidden></span></span>
+            <span id="hud-basis" class="hud-basis">No estimate yet</span>
+          </span>
+          <strong id="hud-percent" class="hud-percent" data-null="true">—</strong>
+        </button>
+        <button type="button" id="hud-assess" class="hud-assess" title="Scan the project, then ask a linked harness (or Navi) to estimate each part">Assess</button>
+        <span class="hud-bar" aria-hidden="true"><i id="hud-fill"></i></span>
+      </section>
+    </div>
+
+    <div id="stage-region" aria-hidden="true">
+      <!-- Low-cost first paint and a permanent alternative when WebGL is unavailable. -->
+      <div class="stage-signature">
+        <svg width="68" height="68" viewBox="0 0 72 72" focusable="false" aria-hidden="true">
+          <circle cx="36" cy="36" r="31" fill="none" stroke="currentColor" stroke-width="1"/>
+          <path d="M16 46 31 23l11 21 13-18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <strong>Navi</strong>
+        <small>Orchestration station</small>
+      </div>
+    </div>
+
+    <section id="terminal-pane" class="terminal-pane panel" aria-label="Harness terminal" hidden>
+      <div id="dock-splitter" role="separator" aria-orientation="vertical" aria-label="Resize terminal" tabindex="0"></div>
+      <header class="terminal-head">
+        <span id="terminal-title">session</span>
+        <input id="terminal-prompt" placeholder="Prompt this harness…" aria-label="Prompt this harness">
+        <button type="button" id="terminal-send" title="Send prompt">Send</button>
+        <button type="button" id="terminal-stop" class="stop" title="Interrupt this harness">Stop</button>
+        <button type="button" id="terminal-close" class="icon" aria-label="Close terminal">×</button>
+      </header>
+      <div id="terminal-host"></div>
+    </section>
+
+    <aside id="graph-region" class="panel" aria-label="Project progress" hidden></aside>
+
+    <section class="chat panel" aria-labelledby="station-heading">
+      <header class="station-heading">
+        <h1 id="station-heading">Navi <span>Station</span></h1>
+        <span id="workspace-badge" data-mode="unknown">Checking workspace…</span>
+      </header>
+      <div id="toast" role="status" aria-live="polite"></div>
+      <!-- Voice: the transcript that is about to run, with its source, confidence and
+           the countdown the worker holds it for. Enter dispatches, Escape edits. -->
+      <div id="voice-banner" class="voice-banner" role="status" aria-live="polite" hidden>
+        <span id="voice-source" class="voice-source"></span>
+        <span id="voice-text" class="voice-text"></span>
+        <span id="voice-count" class="voice-count"></span>
+        <button type="button" id="voice-use" class="voice-action">Use</button>
+        <button type="button" id="voice-edit" class="voice-action">Edit</button>
+      </div>
+      <div id="oc-contract-banner" class="voice-banner" role="status" aria-live="polite" hidden></div>
+      <div id="oc-sessions-drawer" class="oc-sessions-drawer" hidden>
+        <div class="oc-sessions-head">
+          <input id="oc-sessions-search" placeholder="Filter sessions…" aria-label="Filter sessions">
+          <label class="oc-sessions-arch"><input type="checkbox" id="oc-sessions-archived"> Archived</label>
+          <button type="button" id="oc-sessions-new" title="New OpenCode session">New</button>
+          <button type="button" id="oc-sessions-refresh" title="Refresh sessions">↻</button>
+          <button type="button" id="oc-sessions-close" class="icon" aria-label="Close sessions">×</button>
+        </div>
+        <ul id="oc-sessions-list" class="oc-sessions-list" role="list" aria-label="OpenCode sessions"></ul>
+      </div>
+      <div class="chat-log-wrap">
+        <!-- First run: the three ways to act, and why the mic may be unavailable. It
+             overlays an empty log, so it never steals height from the composer. -->
+        <div id="chat-empty" class="chat-empty">
+          <p class="empty-title">What would you like to do?</p>
+          <p class="empty-hint">Type a request, choose a session, or press <kbd>/</kbd> to explore commands.</p>
+          <div class="empty-actions">
+            <button type="button" id="empty-launch" class="primary" hidden>Open harness</button>
+            <button type="button" id="empty-assess">Assess progress</button>
+            <button type="button" id="empty-session">New session…</button>
+            <button type="button" id="empty-settings">Settings</button>
+            <button type="button" id="empty-mic">Enable mic</button>
+          </div>
+          <p class="empty-note" id="mic-note">Microphone is off.</p>
+        </div>
+        <div id="chat-log" role="log" aria-live="off"></div>
+        <button type="button" id="chat-pill" class="chat-pill" hidden>Jump to latest ↓</button>
+      </div>
+      <div id="attachment-chips" class="attachment-chips" role="list" aria-label="Attached files" hidden></div>
+      <form id="chat-form" autocomplete="off">
+        <button type="button" id="attach" class="mic attach" title="Attach files" aria-label="Attach files"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M16.5 6.5v9a4.5 4.5 0 0 1-9 0V5a3 3 0 0 1 6 0v9.5a1.5 1.5 0 0 1-3 0V7h1.5v7.5a.2.2 0 0 0 .4 0V5a1.7 1.7 0 0 0-3.4 0v10.5a3 3 0 0 0 6 0v-9h1.5Z"/></svg></button>
+        <input id="attach-input" type="file" multiple hidden accept="image/*,text/*,.md,.json,.diff,.patch,.log,.csv,.txt">
+        <button type="button" id="microphone" class="mic" aria-pressed="false" title="Microphone"><span>Mic</span></button>
+        <button type="button" id="speak-toggle" class="mic" aria-pressed="false" title="Read replies out loud"><span>Sound</span></button>
+        <label class="sr-only" for="command">Message Navi</label>
+        <input id="command" placeholder="Ask Navi… or /help" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="slash-list" aria-expanded="false">
+        <button type="button" id="stop" class="stop" title="Stop the current task" hidden>Stop</button>
+        <button type="submit" class="send">Send</button>
+        <ul id="slash-list" role="listbox" aria-label="Slash commands" hidden></ul>
+      </form>
+      <div class="chat-meta">
+        <span id="state" role="status" aria-live="polite" data-phase="ready">Connecting…</span>
+        <span id="project-status" title="Active project"></span>
+        <button type="button" id="model-switcher" class="pill" title="Assistant model">Model</button>
+        <div id="model-pop" class="model-pop" hidden>
+          <input id="model-search" class="model-search" role="combobox" aria-expanded="true"
+                 aria-controls="model-list" aria-autocomplete="list" aria-label="Search models"
+                 placeholder="Search models…" autocomplete="off" spellcheck="false">
+          <ul id="model-list" class="model-list" role="listbox" aria-label="Models"></ul>
+        </div>
+        <button type="button" id="voice-pill" class="pill" title="Voice status">Mic off</button>
+        <button type="button" id="voice-finish" class="pill primary" title="Stop listening and send what you said" hidden>Transcribe now</button>
+        <!-- Below 900 px there is no room for a rail or a drawer: the graph
+             becomes a tab in the composer area (BUG-089). -->
+        <button type="button" id="graph-tab" class="pill" title="Project progress" aria-pressed="false">Progress</button>
+        <button type="button" id="oc-sessions-btn" class="pill" title="OpenCode sessions" aria-expanded="false">Sessions</button>
+        <select id="chat-harness" class="pill" title="Conversation harness" aria-label="Conversation harness">
+          <option value="opencode">OpenCode</option>
+          <option value="claude">Claude (ACP)</option>
+          <option value="codex">Codex (ACP)</option>
+          <option value="pi">Pi (native, no tools)</option>
+        </select>
+        <span id="chief-status"></span>
+        <button type="button" id="settings-button" class="icon" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.1 7.1 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="settings-dialog" class="settings glass" aria-label="Settings">
+    <form id="settings-form" method="dialog">
+      <div class="settings-head">
+        <h2>Settings</h2>
+        <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+          <button type="button" role="tab" id="tab-general" class="settings-tab active" aria-controls="settings-panel-general" aria-selected="true">General</button>
+          <button type="button" role="tab" id="tab-opencode" class="settings-tab" aria-controls="settings-panel-opencode" aria-selected="false" tabindex="-1">OpenCode</button>
+        </div>
+      </div>
+      <div id="settings-panel-general" role="tabpanel" aria-labelledby="tab-general">
+      <div class="toggles">
+        <label><input type="checkbox" id="setting-speak"> Speak replies</label>
+        <label><input type="checkbox" id="setting-mic"> Microphone</label>
+      </div>
+      <fieldset id="connections" class="connections">
+        <legend>Connections</legend>
+        <p class="connection-state" id="mail-state">Local drafts: checking…</p>
+        <div class="connection-row" id="mail-form">
+          <label class="sr-only" for="mail-address">Email address</label>
+          <input id="mail-address" type="email" placeholder="you@gmail.com" autocomplete="off" spellcheck="false">
+          <button type="button" id="mail-connect">Save local address</button>
+        </div>
+        <div class="connection-row" id="mail-connected" hidden>
+          <button type="button" id="mail-disconnect">Remove local address</button>
+        </div>
+        <p class="hint">Navi can save drafts on this computer. It does not sign in, read your inbox or send mail. Do not enter passwords here.</p>
+        <p class="connection-state" id="browser-state"></p>
+        <div class="connection-row" id="account-links" role="group" aria-label="Open an account in your browser">
+          <button type="button" data-open="open gmail">Gmail</button>
+          <button type="button" data-open="open outlook">Outlook</button>
+          <button type="button" data-open="open x">X</button>
+          <button type="button" data-open="open facebook">Facebook</button>
+          <button type="button" data-open="open instagram">Instagram</button>
+          <button type="button" data-open="open linkedin">LinkedIn</button>
+          <button type="button" data-open="open reddit">Reddit</button>
+        </div>
+        <p class="hint">Social accounts use your browser's own login. Navi opens pages and fills in posts; you press Post yourself.</p>
+        <div class="connection-row">
+          <button type="button" id="browser-agent-start">Start agent Firefox profile</button>
+          <span class="hint" id="safety-check-note"></span>
+        </div>
+      </fieldset>
+      <label class="field" for="setting-language">Speech language</label>
+      <input id="setting-language" maxlength="12" autocomplete="off" spellcheck="false"
+             placeholder="en" aria-describedby="speech-note">
+      <p class="hint" id="speech-note"></p>
+      <label class="field" for="setting-prompt">System prompt</label>
+      <textarea id="setting-prompt" rows="6" spellcheck="false" aria-describedby="prompt-note"></textarea>
+      <p class="hint" id="prompt-note">The system prompt lives in OpenCode's <b>navi</b> agent and applies on the next turn. Another agent will use its own prompt instead.</p>
+      <label class="field" for="setting-model">OpenCode model</label>
+      <!-- A native select could blank the saved model when the catalog lacked it
+           (BUG-044). This combobox searches locally, groups by provider and always
+           keeps the current reference as a seeded option. -->
+      <div class="combobox">
+        <input id="setting-model" role="combobox" aria-expanded="false" aria-autocomplete="list"
+               aria-controls="model-options" autocomplete="off" spellcheck="false" placeholder="Search models…">
+        <ul id="model-options" class="combobox-list" role="listbox" aria-label="Models" hidden></ul>
+      </div>
+      <p class="hint" id="model-note">The answering model is reported with every reply.</p>
+      <label class="field" for="setting-agent">OpenCode agent</label>
+      <select id="setting-agent" aria-describedby="agent-note"></select>
+      <p class="hint" id="agent-note"></p>
+      <p class="field" id="profiles-label">Harness profiles</p>
+      <div class="profile-row profile-head" aria-hidden="true"><span>Name</span><span>Command</span><span>Arguments</span><span></span></div>
+      <div id="profiles-editor" role="group" aria-labelledby="profiles-label"></div>
+      <p class="hint" id="profiles-note"></p>
+      <button type="button" id="profile-add">Add harness</button>
+      <details id="link-outside" class="link-outside">
+        <summary>Link a harness you start yourself</summary>
+        <p class="hint">Panes Navi opens are linked automatically. A harness started in your own terminal needs Navi in its config once; after that it reports progress to the project whose folder it runs in.</p>
+        <div class="link-tabs" id="link-tabs" role="group" aria-label="Harness"></div>
+        <p class="hint" id="link-place"></p>
+        <pre id="link-snippet" tabindex="0" aria-label="Setup snippet"></pre>
+        <button type="button" id="link-copy" disabled>Copy</button>
+      </details>
+      </div>
+      <div id="settings-panel-opencode" class="oc-settings-panel" role="tabpanel" aria-labelledby="tab-opencode" hidden>
+        <div class="oc-settings-bar">
+          <span id="oc-settings-status" class="hint">OpenCode configuration</span>
+          <button type="button" id="oc-settings-refresh">Refresh</button>
+        </div>
+        <div id="oc-settings-body" class="oc-settings-body"></div>
+      </div>
+      <div class="actions">
+        <button type="button" id="settings-new" title="Start a fresh OpenCode conversation for the assistant">New assistant session</button>
+        <span class="spacer"></span>
+        <button type="button" id="settings-cancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="new-dialog" class="settings glass" aria-label="New harness session">
+    <form id="new-form" method="dialog">
+      <h2>New session</h2>
+      <label class="field" for="new-profile">Harness</label>
+      <select id="new-profile" aria-describedby="new-profile-note"></select>
+      <p class="hint" id="new-profile-note"></p>
+      <label class="field" for="new-cwd">Project directory</label>
+      <input id="new-cwd" list="new-projects" placeholder="/path/to/project">
+      <datalist id="new-projects"></datalist>
+      <label class="field" for="new-name">Name (optional)</label>
+      <input id="new-name" placeholder="Session name">
+      <label class="field" for="new-prompt">First prompt (optional)</label>
+      <input id="new-prompt" placeholder="Sent to the harness after it starts">
+      <div class="actions">
+        <button type="button" id="new-cancel">Cancel</button>
+        <button type="submit" class="primary">Launch</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="project-dialog" class="settings glass" aria-label="Add project">
+    <form id="project-form" method="dialog">
+      <h2>Add project</h2>
+      <label class="field" for="project-path">Folder</label>
+      <div class="path-row">
+        <input id="project-path" placeholder="/path/to/project" spellcheck="false" autocomplete="off">
+        <button type="button" id="project-browse">Browse…</button>
+      </div>
+      <label class="field" for="project-name">Name</label>
+      <input id="project-name" placeholder="Taken from the folder" maxlength="120" spellcheck="false" autocomplete="off">
+      <label class="check"><input type="checkbox" id="project-assess" checked> Assess its progress now</label>
+      <p class="hint" id="project-note"></p>
+      <div class="actions">
+        <button type="button" id="project-cancel">Cancel</button>
+        <button type="submit" class="primary">Add project</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="boot" aria-hidden="true"><div class="boot-title"><b>Navi</b><i>online</i></div></div>
+  <script src="vendor/xterm.js"></script>
+  <script src="station.js"></script>
+</body>
+</html>
