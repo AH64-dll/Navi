@@ -55,6 +55,16 @@ The report subtracts local totals from provider totals. Missing costs, unknown u
 
 A local Qwen 3.5 4B Q4_K_M completion used the NVIDIA RTX 4050 through Vulkan. Pausing during a separate run stopped generation and left the job for review. A two-job batch on internal storage completed local text and Mini Python, returning Paris and 56 for the synthetic prompts. On the external volume the text and Mini assignments completed before a USB reset during the next T3 boot. The disposable guest was stopped and the failed overlay retained. The earlier five successful browser boots do not establish reliability of the external drive.
 
+## Checking GPU contention
+
+From crates/navi-vm, run the following with a trusted model. The check creates two temporary queues and observes the shared lock during inference. It waits up to a minute for headroom per job while the job is still queued. The regular dispatch command leaves retry decisions to the owner.
+
+```sh
+PYTHONPATH=python python3 -B tests/gpu_contention.py --model /absolute/path/to/trusted.gguf --confirm
+```
+
+The two-process test with a synthetic executable passed. On the live host the first job completed while the other process observed the busy lock. The second job then lacked video memory for admission. Sequential completion under competing GPU load remains unverified.
+
 ## Qualification still required
 
 The local tests exercise Fedora Mini boots, independent worker cancellation, Station restart, Pi with a synthetic model, local relay restarts and browser profiles. They do not establish production readiness. Open work includes real provider and billing reconciliation, sustained GPU contention, external relay connectivity, account-backed workflows, delegation beyond reviewed batches, hostile workload isolation and multi-day reliability. See T3OS.md for hardware and deployment limits.

@@ -20,6 +20,10 @@ RUNTIME = (
 LOCK = Path.home() / ".local/share/navi/gpu.lock"
 
 
+class InsufficientHeadroom(RuntimeError):
+    """No assignment has been claimed. The caller can recheck later."""
+
+
 @contextmanager
 def exclusive():
     LOCK.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -41,7 +45,7 @@ def device(model):
             raise ValueError("Expected GGUF")
     size = (model.stat().st_size + 1048575) // 1048576
     if monitor.sample()["pressure"] or monitor.usable() < size + 4096:
-        raise RuntimeError("Insufficient host headroom")
+        raise InsufficientHeadroom("Insufficient host headroom")
     result = subprocess.run(
         [RUNTIME, "--list-devices"],
         capture_output=True,
@@ -58,7 +62,9 @@ def device(model):
         (int(free), name) for name, free in candidates if int(free) >= size + 1024
     ]
     if not choices:
-        raise RuntimeError("No NVIDIA Vulkan device with model size plus 1 GiB free")
+        raise InsufficientHeadroom(
+            "No NVIDIA Vulkan device with model size plus 1 GiB free"
+        )
     return max(choices)[1]
 
 
