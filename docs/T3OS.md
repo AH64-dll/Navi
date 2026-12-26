@@ -1,5 +1,7 @@
 # Navi VM for T3 OS — Linux pilot
 
+**Untested development build.** The last tested baseline was 884a5ab. The changes below have been compiled without running the test suites.
+
 This branch adds a T3 OS guest backend alongside the original Station workspace. It is an engineering pilot. The host UI, guest service and on-device model logins still need qualification on real hardware. No ISO, personal profile, account secrets or existing virtual disks are included.
 
 ## First checks
@@ -31,6 +33,20 @@ sudo bash /mnt/navi/setup.sh
 5. Run `./bin/navid vm start` for an offline disposable overlay. After the guest boots, run `./bin/navid vm fixture`. The guest accepts one authenticated job per boot. The test renders a fixed page, checks the title, returns a screenshot and validates PNG structure on the host. This checks the artifact format, not the trustworthiness of guest claims. Review the saved screenshot. `./bin/navid vm list` shows job history without prompts.
 6. `./bin/navid vm stop` forcibly stops only the current matching UUID and name. Unsaved guest work is lost. After stopping, use `./bin/navid vm recover` to mark interrupted attempts and `./bin/navid vm reset --confirm` to discard the current overlay and per-boot credentials. The base disk, results and private local job database remain. Back up anything important before reset. Start again for another isolated job.
 
+## Assign work from the host
+
+The host orchestrator can persist a task before a VM exists. No model is needed for the queue. The CLI and dashboard list IDs and states without goals. To inspect a single queued goal locally, supply the exact ID returned by enqueue.
+
+~~~sh
+./bin/navid vm enqueue --kind fixture
+./bin/navid vm queue
+./bin/navid vm queue --task ID
+~~~
+
+After the guest has started and the task has been reviewed, use `./bin/navid vm dispatch --task ID --confirm`. To cancel before dispatch use `./bin/navid vm cancel --task ID --confirm`. For text, pipe the goal into `./bin/navid vm enqueue --kind text`. A guest provider may charge for text work. The host planning limit does not cover guest charges.
+
+Only one job is admitted per disposable boot. The connection waits briefly for a listener before sending. Navi never automatically resends a claimed job. If interrupted, stop the guest and run `./bin/navid vm recover` before reset. Check the job ledger and artifacts for tasks marked review. Inspect effects before submitting any replacement. The queue allows 256 waiting tasks. Goals are stored locally until closure. Clearing the database field does not securely erase disk contents. New VM ledger entries retain task metadata without the goal.
+
 ## Pause and usage
 
 Run `./bin/navid vm pause` to stop admitting new VM installations, configuration, starts, jobs and paid plans across sessions. In-flight operations may finish. Use `./bin/navid vm stop` for a forced shutdown of the owned guest, which can lose unsaved changes. Pause leaves the status, event router, reset and stop controls available. Resume with `./bin/navid vm resume`. The dashboard provides the same pause and resume commands.
@@ -46,7 +62,11 @@ printf '%s\n' '{"id":"probe-1","job":"demo","kind":"heartbeat","reason":"alive"}
 printf '%s\n' '{"id":"proposal-1","job":"demo","kind":"user_request","reason":"Suggest a first check"}' | ./bin/navid vm plan --confirm
 ~~~
 
-Only the second example can use a paid turn. The planner uses the allowlisted opencode-go/deepseek-v4.1-flash model at max effort, tools denied and a fresh working directory. It returns a constrained suggestion. It has no permission to administer the host. Event IDs are consumed once. Duplicate reports cannot trigger more turns. Repeated identical failures for one job coalesce for five minutes. Planning reservations are capped at 20 per UTC day, including dry routing and failed requests. This is a request limit, not a billing guarantee. Progress and completion need no model. Events are local trusted inputs. Never expose the event CLI or its database to peers.
+Only the second example can use a paid turn. The planner uses the allowlisted opencode-go/deepseek-v4.1-flash model at max effort, tools denied and a fresh working directory. It returns a constrained suggestion. It has no permission to administer the host. The model receives the event kind and up to 256 bytes of reason. Keep sensitive material out of reasons. Treat the event interface as local only.
+
+Use `vm event` for a single local report or `vm events` for a JSON array of up to 256 reports and 512 KiB. A batch shares a single database transaction. Each event needs string fields id, job, kind and reason. Reusing an ID with a different payload rejects the transaction. Progress updates stay local. Use `vm inbox --count 25` for recent completion, review and pending notices without prompts.
+
+Local routing never reserves paid turns. To request planning for a pending report, pass the identical event to `vm plan --confirm`. A confirmed event can reserve at most once. Identical failure reports for the same job coalesce over five minutes and identical user requests over 30 seconds. Paid reservations default to 20 per UTC day and include failed attempts. Existing reservations from earlier builds still count for their UTC day. Use `vm budget --daily-limit 0` to disable the paid host planner or choose a cap up to 20. The cap is a request limit. Check the provider statement for charges.
 
 Guest text work is disabled by default. It requires a separately authorized account inside a dedicated guest, a supported client executable for that guest user, and an explicit guest-local /etc/navi-worker.json profile with enable_text, provider and model. Never mount the host provider directory. Guest auth provisioning and network filtering are outside this pilot. The ACP driver requires an advertised model and rejects unsupported choices. Codex requests a read-only thread. Neither protocol guarantees that all provider-side behavior is sandboxed. Text results are checked for size and type only. Keep guest work offline until its data handling has been reviewed.
 
@@ -61,9 +81,9 @@ Guest text work is disabled by default. It requires a separately authorized acco
 
 Use the fixed allocation for initial testing. On a separate test host with sufficient spare capacity, try `./bin/navid vm start --cpus 8 --extra-gib 4` and run `./bin/navid vm balance` in a second terminal. Stop the monitor with Ctrl+C. The guest continues running. The optional memory device requires virtio-mem support on both sides. The monitor samples every five seconds and requests at most 1 GiB per step after 30 healthy seconds of growth headroom. It retains a 4 GiB host reserve in the growth calculation, requests shrinkage under pressure and waits for outstanding requests. The reserve is a policy target. A busy guest may fail to release RAM. The monitor also requests lower CPU shares under pressure where supported. Its admission hint is advisory. CPU shares do not enforce a hard cap. No GPU passthrough is configured.
 
-## Test evidence
+## Earlier test evidence for 884a5ab only
 
-The Cloud build passed 760 Rust tests across the workspace including ignored tests and 22 Python VM tests. Five generated domain definitions passed libvirt 11.0.0 schema validation. The browser test used a local socket pair with mutual TLS. ISO tests read back the generated seed and setup files. Guest provider tests used doubles. A live host planner test used the paid OpenCode Go DeepSeek V4.1 Flash profile. The new usage journal matched the provider report of 829 tokens on a live planner turn. A Tk dashboard test exercised pause and resume under Xvfb. QEMU 10.0.13 wrote and read a sector in one disposable disk, verified a fresh overlay read zeroes and confirmed the base file checksum remained unchanged. No test ran an actual KVM guest here.
+The previous Cloud build passed 760 Rust tests across the workspace including ignored tests and 22 Python VM tests. Five generated domain definitions passed libvirt 11.0.0 schema validation. The browser test used a local socket pair with mutual TLS. ISO tests read back the generated seed and setup files. Guest provider tests used doubles. A live host planner test used the paid OpenCode Go DeepSeek V4.1 Flash profile. The new usage journal matched the provider report of 829 tokens on a live planner turn. A Tk dashboard test exercised pause and resume under Xvfb. QEMU 10.0.13 wrote and read a sector in one disposable disk, verified a fresh overlay read zeroes and confirmed the base file checksum remained unchanged. No test ran an actual KVM guest here.
 
 To repeat, build the dist binaries first. Provide Python 3.11+, pycdlib, Tk, Xvfb, qemu-img, qemu-io, Playwright, a sandbox-capable Chromium installation and OpenSSL. Use a non-root account.
 ~~~sh

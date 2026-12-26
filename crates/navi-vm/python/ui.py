@@ -96,6 +96,8 @@ def show(invoke):
     actions.grid(row=1, column=0, sticky="ew", padx=10, pady=10)
     for i, (cmd, label) in enumerate(
         [
+            ("queue", "Task queue"),
+            ("inbox", "Inbox"),
             ("usage", "Planner usage"),
             ("providers", "Providers"),
             ("pause", "Pause new work"),

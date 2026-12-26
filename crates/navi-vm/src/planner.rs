@@ -6,6 +6,7 @@ const WINDOW: i64 = 300;
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS planner_events(
  id TEXT PRIMARY KEY, job TEXT NOT NULL, kind TEXT NOT NULL, reason TEXT NOT NULL,
  ts INTEGER NOT NULL, day INTEGER NOT NULL, action TEXT NOT NULL, planner_call INTEGER NOT NULL, result TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS planner_inbox ON planner_events(ts) WHERE action IN ('pending','human_review','template_notice');
 CREATE INDEX IF NOT EXISTS planner_day ON planner_events(day, planner_call);
 CREATE INDEX IF NOT EXISTS planner_coalesce ON planner_events(kind, job, reason, ts);";
 
@@ -28,6 +29,35 @@ fn planner_input(id: &str, job: &str, kind: &str, reason: &str) -> Value {
 }
 
 pub fn route(db: &mut Connection, event: &Value, now: i64, max_calls: u32) -> Result<Value> {
+    process(db, std::slice::from_ref(event), now, Some(max_calls)).map(|mut rows| rows.remove(0))
+}
+
+/// A batch is always local. Only the single-event planner can reserve a turn.
+pub fn observe(db: &mut Connection, events: &[Value], now: i64) -> Result<Vec<Value>> {
+    anyhow::ensure!(
+        (1..=256).contains(&events.len()),
+        "expected 1 to 256 events"
+    );
+    process(db, events, now, None)
+}
+
+fn process(
+    db: &mut Connection,
+    events: &[Value],
+    now: i64,
+    limit: Option<u32>,
+) -> Result<Vec<Value>> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute_batch(SCHEMA)?;
+    let results = events
+        .iter()
+        .map(|event| one(&tx, event, now, limit))
+        .collect::<Result<Vec<_>>>()?;
+    tx.commit()?;
+    Ok(results)
+}
+
+fn one(tx: &Connection, event: &Value, now: i64, limit: Option<u32>) -> Result<Value> {
     let (id, job, kind, reason) = (
         field(event, "id")?,
         field(event, "job")?,
@@ -48,51 +78,58 @@ pub fn route(db: &mut Connection, event: &Value, now: i64, max_calls: u32) -> Re
             && reason.len() <= 4096,
         "event out of bounds"
     );
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute_batch(SCHEMA)?;
     let stored = tx
-        .query_row(
-            "SELECT result FROM planner_events WHERE id=?1",
-            params![id],
-            |r| r.get::<_, String>(0),
-        )
+        .prepare_cached(
+            "SELECT action,job=?2 AND kind=?3 AND reason=?4 FROM planner_events WHERE id=?1",
+        )?
+        .query_row(params![id, job, kind, reason], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+        })
         .optional()?;
-    if stored.is_some() {
-        tx.commit()?;
-        return Ok(json!({"action":"duplicate"}));
+    if let Some((state, same)) = stored {
+        anyhow::ensure!(same, "event ID already used with different contents");
+        if state != "pending" || limit.is_none() {
+            return Ok(json!({"action":"duplicate"}));
+        }
+        // This exact local request is being promoted by an explicit planner invocation.
+        tx.execute("DELETE FROM planner_events WHERE id=?1", params![id])?;
     }
     let day = now.div_euclid(86_400);
-    let coalesced = kind == "unknown_failure" && tx.query_row(
-        "SELECT 1 FROM planner_events WHERE action='planner' AND kind='unknown_failure' AND job=?1 AND reason=?2 AND ts BETWEEN ?3 AND ?4 LIMIT 1",
-        params![job, reason, now.saturating_sub(WINDOW), now], |r| r.get::<_, i64>(0),
-    ).optional()?.is_some();
-    let calls: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM planner_events WHERE day=?1 AND planner_call=1",
-        params![day],
-        |r| r.get(0),
-    )?;
-    let wants_planner = matches!(kind, "user_request" | "unknown_failure");
-    let action = if coalesced {
-        "coalesced"
-    } else if wants_planner && calls >= i64::from(max_calls) {
-        "human_review"
-    } else {
-        match kind {
-            "heartbeat" => "state_only",
-            "verified_done" => "template_notice",
-            "approval" => "human_review",
-            _ => "planner",
+    let action = match kind {
+        "heartbeat" => "state_only",
+        "verified_done" => "template_notice",
+        "approval" => "human_review",
+        _ => {
+            let repeated=tx.prepare_cached(
+                "SELECT 1 FROM planner_events WHERE kind=?1 AND job=?2 AND reason=?3 AND ts BETWEEN ?4 AND ?5 AND (action='planner' OR (?6 AND action='pending')) LIMIT 1"
+            )?.exists(params![kind,job,reason,now.saturating_sub(if kind=="unknown_failure"{WINDOW}else{30}),now,limit.is_none()])?;
+            if repeated {
+                "coalesced"
+            } else if let Some(cap) = limit {
+                let calls: u32 = tx.query_row(
+                    "SELECT COUNT(*) FROM planner_events WHERE day=?1 AND planner_call=1",
+                    params![day],
+                    |r| r.get(0),
+                )?;
+                if calls >= cap {
+                    "human_review"
+                } else {
+                    "planner"
+                }
+            } else {
+                "pending"
+            }
         }
     };
     let mut result = json!({"action":action});
     if action == "planner" {
         result["input"] = planner_input(id, job, kind, reason);
-        result["request"] =
-            serde_json::from_str(&crate::decision::decide_event(&result["input"])?)?;
+        result["request"] = serde_json::from_str(&crate::decision::decide_event(
+            &json!({"kind":kind,"reason":clip(reason,256)}),
+        )?)?;
     }
-    tx.execute(
-        "INSERT INTO planner_events VALUES (?,?,?,?,?,?,?,?,?)",
-        params![
+    tx.prepare_cached("INSERT INTO planner_events VALUES (?,?,?,?,?,?,?,?,?)")?
+        .execute(params![
             id,
             job,
             kind,
@@ -101,10 +138,8 @@ pub fn route(db: &mut Connection, event: &Value, now: i64, max_calls: u32) -> Re
             day,
             action,
             action == "planner",
-            result.to_string()
-        ],
-    )?;
-    tx.commit()?;
+            json!({"action":action}).to_string()
+        ])?;
     Ok(result)
 }
 #[test]

@@ -79,7 +79,11 @@ fn run(
 ) -> Result<Value> {
     job.validate(&job.generation, now()?)?;
     ensure!(
-        db.submit(&job.id, &serde_json::to_string(job)?)?,
+        db.submit(
+            &job.id,
+            &json!({"kind":job.kind,"generation":job.generation,"deadline":job.deadline})
+                .to_string()
+        )?,
         "duplicate job"
     );
     let mut state = "queued";
@@ -105,9 +109,12 @@ fn run(
 trait Stream: Read + Write {}
 impl<T: Read + Write> Stream for T {}
 fn input() -> Result<Value> {
+    bounded_input(8192)
+}
+fn bounded_input(max: u64) -> Result<Value> {
     let mut buf = Vec::new();
-    std::io::stdin().take(8193).read_to_end(&mut buf)?;
-    ensure!(buf.len() <= 8192, "oversized request");
+    std::io::stdin().take(max + 1).read_to_end(&mut buf)?;
+    ensure!(buf.len() as u64 <= max, "oversized request");
     Ok(serde_json::from_slice(&buf)?)
 }
 fn main() -> Result<()> {
@@ -132,6 +139,23 @@ fn main() -> Result<()> {
         ["doctor"] => {
             serde_json::from_slice(&py(include_str!("../python/preflight.py"), &json!(null))?)?
         }
+        [cmd, dir, rest @ ..] if matches!(*cmd, "event" | "observe") => {
+            let dir = PathBuf::from(dir);
+            fs::create_dir_all(&dir)?;
+            let mut db = rusqlite::Connection::open(dir.join("events.sqlite"))?;
+            db.busy_timeout(std::time::Duration::from_secs(3))?;
+            match (*cmd, rest) {
+                ("event", [limit]) => {
+                    planner::route(&mut db, &input()?, now()? as i64, limit.parse()?)?
+                }
+                ("observe", []) => {
+                    let data = bounded_input(512 * 1024)?;
+                    let events = data.as_array().context("expected event array")?;
+                    json!(planner::observe(&mut db, events, now()? as i64)?)
+                }
+                _ => bail!("expected event DIR LIMIT or observe DIR"),
+            }
+        }
         [cmd, dir, rest @ ..] => {
             use std::os::fd::AsRawFd;
             let dir = PathBuf::from(dir);
@@ -151,12 +175,6 @@ fn main() -> Result<()> {
             match (*cmd, rest) {
                 ("list", []) => db.list()?,
                 ("recover", []) => json!({"interrupted":db.recover()?}),
-                ("event", [limit]) => planner::route(
-                    &mut rusqlite::Connection::open(dir.join("events.sqlite"))?,
-                    &input()?,
-                    now()? as i64,
-                    limit.parse()?,
-                )?,
                 ("send", [cid]) => {
                     let generation = fs::read_to_string(dir.join("generation.txt"))?;
                     let job: Job = serde_json::from_value(input()?)?;
@@ -164,7 +182,7 @@ fn main() -> Result<()> {
                     let host = dir.join("host");
                     run(&mut db, &dir, &job, || {
                         Ok(Box::new(tls::client(
-                            vsock::dial(cid.parse()?, PORT)?,
+                            vsock::wait_for_worker(cid.parse()?, PORT)?,
                             &host,
                         )?))
                     })?

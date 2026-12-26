@@ -5,7 +5,9 @@ import stat
 from pathlib import Path
 
 _FLAG = ".paused"
-_BLOCKED = frozenset({"plan", "start", "fixture", "text", "configure", "install"})
+_BLOCKED = frozenset(
+    {"enqueue", "dispatch", "plan", "start", "fixture", "text", "configure", "install"}
+)
 
 
 def paused(root: Path) -> bool:

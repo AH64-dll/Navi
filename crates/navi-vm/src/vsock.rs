@@ -78,7 +78,7 @@ fn connect(fd: RawFd, a: &libc::sockaddr_vm) -> io::Result<()> {
             events: libc::POLLOUT,
             revents: 0,
         };
-        if unsafe { libc::poll(&mut p, 1, TIMEOUT as c_int * 1000) } <= 0 {
+        if unsafe { libc::poll(&mut p, 1, 2_000) } <= 0 {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "vsock connect timeout",
@@ -113,6 +113,33 @@ pub fn dial(cid: u32, port: u32) -> Result<File> {
     timeouts(fd)?;
     connect(fd, &addr(cid, port)).context("vsock connect")?;
     Ok(file)
+}
+
+/// Retry only before any connection has been established. Never replay a job.
+pub fn wait_for_worker(cid: u32, port: u32) -> Result<File> {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let mut delay = Duration::from_millis(200);
+    loop {
+        match dial(cid, port) {
+            Ok(file) => return Ok(file),
+            Err(error) => {
+                let transient = error.downcast_ref::<io::Error>().is_some_and(|e| {
+                    matches!(
+                        e.kind(),
+                        io::ErrorKind::ConnectionRefused
+                            | io::ErrorKind::TimedOut
+                            | io::ErrorKind::ConnectionReset
+                    )
+                });
+                if !transient || start.elapsed() >= Duration::from_secs(20) {
+                    return Err(error);
+                }
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(Duration::from_secs(2));
+            }
+        }
+    }
 }
 
 pub fn accept(port: u32) -> Result<File> {

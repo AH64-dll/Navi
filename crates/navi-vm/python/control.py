@@ -10,6 +10,8 @@ import time
 import uuid
 from pathlib import Path
 
+import activity
+import assignments
 import gate
 import meter
 from machine import Machine
@@ -36,7 +38,7 @@ def rust(*args, data=None, timeout=15):
     cp = subprocess.run(
         [BIN, *args],
         text=True,
-        input=json.dumps(data),
+        input=json.dumps(data, ensure_ascii=False, separators=(",", ":")),
         capture_output=True,
         timeout=timeout,
     )
@@ -64,10 +66,10 @@ def doctor():
     return report
 
 
-def read_event():
-    raw = sys.stdin.buffer.read(8193)
-    if len(raw) > 8192:
-        raise ValueError("event exceeds 8192 bytes")
+def read_event(maximum=8192):
+    raw = sys.stdin.buffer.read(maximum + 1)
+    if len(raw) > maximum:
+        raise ValueError("Event input too large")
     return json.loads(raw)
 
 
@@ -91,6 +93,13 @@ def commands(args):
             "reset",
             "dashboard",
             "event",
+            "events",
+            "enqueue",
+            "queue",
+            "dispatch",
+            "cancel",
+            "inbox",
+            "budget",
             "providers",
             "pause",
             "resume",
@@ -113,18 +122,45 @@ def commands(args):
         "--extra-gib", type=int, default=0, choices=range(0, 257), metavar="0..256"
     )
     parser.add_argument("--cpus", type=int, default=4)
+    parser.add_argument(
+        "--daily-limit",
+        type=int,
+        metavar="0..20",
+        help="set daily planner reservations, zero disables paid planning",
+    )
+    parser.add_argument("--count", type=int, default=25, metavar="1..200")
+    parser.add_argument("--task", help="exact local queue ID")
+    parser.add_argument(
+        "--kind", choices=["fixture", "text"], help="assignment type for enqueue"
+    )
     opts = parser.parse_args(args)
+    if opts.command in ("cancel", "dispatch") and (not opts.task or not opts.confirm):
+        parser.error("use --task ID --confirm")
+    if opts.command == "enqueue" and not opts.kind:
+        parser.error("specify --kind fixture or text")
+    if opts.command != "enqueue" and opts.kind:
+        parser.error("--kind requires enqueue")
+    if opts.task is not None and opts.command not in ("queue", "dispatch", "cancel"):
+        parser.error("unexpected --task")
+    if opts.daily_limit is not None and opts.command != "budget":
+        parser.error("Use budget --daily-limit N")
+    if not 1 <= opts.count <= 200:
+        parser.error("count must be 1..200")
     c = opts.command
     if c == "providers":
         from profile_status import profile_status
 
         return profile_status()
-    if c in ("usage", "pause", "resume"):
+    if c in ("usage", "pause", "resume", "budget"):
         vm = Machine(ROOT)
         with vm.lock():
-            if c != "usage":
+            if c in ("pause", "resume"):
                 gate.set_paused(ROOT, c == "pause")
-            return dict(meter.report(ROOT), limit=20, paused=gate.paused(ROOT))
+            return dict(
+                meter.report(ROOT),
+                limit=activity.daily_limit(ROOT, opts.daily_limit),
+                paused=gate.paused(ROOT),
+            )
     if c == "plan":
         if not opts.confirm:
             parser.error("plan --confirm uses one paid Go planner turn when required")
@@ -135,7 +171,10 @@ def commands(args):
         event = read_event()
         with vm.lock():
             gate.check_allowed(ROOT, c)
-            e = rust("event", ROOT, "20", data=event)
+            cap = activity.daily_limit(ROOT)
+            if not cap:
+                raise PermissionError("Paid planning disabled by local budget")
+            e = rust("event", ROOT, str(cap), data=event)
             if e["action"] != "planner":
                 return e
             attempt = meter.begin(ROOT)
@@ -162,21 +201,28 @@ def commands(args):
         with vm.lock():
             return {"stopped": vm.stop()}
     if c == "event":
-        return rust("event", ROOT, "20", data=read_event())
+        return rust("observe", ROOT, data=[read_event()])[0]
+    if c == "events":
+        rows = read_event(512 * 1024)
+        if not isinstance(rows, list):
+            raise ValueError("Expected a JSON array")
+        return rust("observe", ROOT, data=rows)
+    if c == "inbox":
+        return activity.inbox(ROOT, opts.count)
     if c == "list":
-        return {
-            d.name: rust("list", d)
-            for d in ROOT.iterdir()
-            if len(d.name) == 32
-            and d.is_dir()
-            and not d.is_symlink()
-            and (d / "jobs.sqlite").exists()
-        }
+        return dict(activity.jobs(ROOT))
+    if c == "queue":
+        return assignments.recent(ROOT, opts.count, opts.task)
+    if c == "cancel":
+        return assignments.finish(ROOT, opts.task, "cancelled")
     gate.check_allowed(ROOT, c)
-    if c == "text":
+    goal = ""
+    if c == "text" or (c == "enqueue" and opts.kind == "text"):
         goal = sys.stdin.read(4097).strip()
     with vm.lock():
         gate.check_allowed(ROOT, c)
+        if c == "enqueue":
+            return assignments.enqueue(ROOT, opts.kind, goal)
         if c == "status":
             return {
                 "running": vm.status(),
@@ -215,13 +261,16 @@ def commands(args):
         if c == "recover":
             if vm.status():
                 raise RuntimeError("Stop guest first")
-            return rust("recover", session)
+            receipt = rust("recover", session)
+            assignments.reconcile(ROOT, session)
+            return receipt
         if c == "reset":
             if not opts.confirm or vm.status():
                 raise RuntimeError(
                     "Stop guest and use --confirm to discard its writable disk"
                 )
             rust("recover", session)
+            assignments.reconcile(ROOT, session)
             for name in ("guest.iso", "run.qcow2"):
                 (session / name).unlink(missing_ok=True)
             for d in ("host", "guest"):
@@ -232,35 +281,70 @@ def commands(args):
         if not vm.status():
             raise RuntimeError("Start guest first")
         cid = (ROOT / "cid").read_text()
-        goal = "Check the local browser fixture" if c == "fixture" else goal
+        if c not in ("fixture", "text", "dispatch"):
+            raise ValueError("Unknown task")
+        if (session / "assigned").exists():
+            raise RuntimeError("Guest already used. Start a fresh session.")
+        if c == "dispatch":
+            kind, goal = assignments.claim(ROOT, opts.task, session.name)
+        else:
+            kind = c
+            if c == "fixture":
+                goal = assignments.FIXTURE
         if not goal or len(goal.encode()) > 4096:
             raise ValueError("need 1 to 4096 bytes on stdin")
         job = {
-            "id": uuid.uuid4().hex,
-            "kind": c,
+            "id": opts.task if c == "dispatch" else uuid.uuid4().hex,
+            "kind": kind,
             "goal": goal,
             "generation": session.name,
             "deadline": int(time.time()) + 120,
         }
+        with (session / "assigned").open("x") as marker:
+            marker.write(job["id"])
     # Release control lock so emergency stop remains available during a turn.
     from events import record
 
     try:
         result = rust("send", session, cid, data=job, timeout=130)
     except Exception:
-        rust(
-            "event",
-            ROOT,
-            "20",
-            data=record(job["id"], 1, "unknown_failure", "job failed; inspect locally"),
-        )
+        if c == "dispatch":
+            try:
+                assignments.finish(ROOT, opts.task, "review")
+            except (RuntimeError, ValueError):
+                print("Reconcile queue with recover", file=sys.stderr)
+        try:
+            rust(
+                "observe",
+                ROOT,
+                data=[
+                    record(
+                        job["id"], 1, "unknown_failure", "job failed, inspect locally"
+                    )
+                ],
+            )
+        except (RuntimeError, OSError, subprocess.SubprocessError):
+            print("Job failed and its notice could not be recorded", file=sys.stderr)
         raise
-    result["notice"] = rust(
-        "event",
-        ROOT,
-        "20",
-        data=record(job["id"], 1, "verified_done", "artifact available"),
-    )
+    if c == "dispatch":
+        try:
+            result["assignment"] = assignments.finish(ROOT, opts.task, "completed")
+        except (RuntimeError, ValueError):
+            result["assignment"] = {
+                "id": opts.task,
+                "message": "Check ledger before retrying",
+            }
+    try:
+        result["notice"] = rust(
+            "observe",
+            ROOT,
+            data=[record(job["id"], 1, "verified_done", "artifact available")],
+        )[0]
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        result["notice"] = {
+            "action": "unavailable",
+            "message": "Job completed. Check saved evidence before retrying.",
+        }
     return result
 
 

@@ -1,0 +1,126 @@
+"""Host-side handoff. A claim is never put back in the queue automatically."""
+
+import sqlite3
+import time
+import uuid
+from contextlib import closing, contextmanager
+
+FIXTURE = "Check the local browser fixture"
+
+
+@contextmanager
+def store(root):
+    path = root / "assignments.sqlite"
+    if path.is_symlink():
+        raise ValueError("Unexpected queue link")
+    try:
+        with closing(sqlite3.connect(path, timeout=2)) as db, db:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("""CREATE TABLE IF NOT EXISTS assignments(
+             id TEXT PRIMARY KEY, kind TEXT NOT NULL, goal TEXT,
+             state TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL,
+             generation TEXT UNIQUE)""")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS assignment_state ON assignments(state,created)"
+            )
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+    except sqlite3.Error as e:
+        raise RuntimeError("Cannot update task queue") from e
+
+
+def enqueue(root, kind, goal):
+    if kind == "fixture":
+        goal = FIXTURE
+    if kind not in ("fixture", "text") or not goal.strip() or len(goal.encode()) > 4096:
+        raise ValueError("Expected fixture or a text task up to 4096 bytes")
+    tid = uuid.uuid4().hex
+    now = int(time.time())
+    with store(root) as db:
+        if (
+            db.execute(
+                "SELECT count(*) FROM assignments WHERE state='queued'"
+            ).fetchone()[0]
+            >= 256
+        ):
+            raise ValueError("Queue full")
+        db.execute(
+            "INSERT INTO assignments VALUES(?,?,?,'queued',?,?,NULL)",
+            (tid, kind, goal, now, now),
+        )
+    return {"id": tid, "kind": kind, "state": "queued"}
+
+
+def recent(root, count, tid=None):
+    with store(root) as db:
+        if tid:
+            row = db.execute("SELECT * FROM assignments WHERE id=?", (tid,)).fetchone()
+            if not row:
+                raise ValueError("No such assignment")
+            return dict(row)
+        return [
+            dict(row)
+            for row in db.execute(
+                """
+          SELECT id,kind,state,created,updated,generation FROM assignments
+          ORDER BY state='queued' DESC,updated DESC,rowid DESC LIMIT ?""",
+                (count,),
+            )
+        ]
+
+
+def claim(root, tid, generation):
+    with store(root) as db:
+        row = db.execute(
+            "SELECT kind,goal FROM assignments WHERE id=? AND state='queued'", (tid,)
+        ).fetchone()
+        if not row:
+            raise ValueError("Task is not queued")
+        if db.execute(
+            "SELECT 1 FROM assignments WHERE generation=?", (generation,)
+        ).fetchone():
+            raise ValueError("Guest already assigned. Start a fresh session.")
+        db.execute(
+            "UPDATE assignments SET state='claimed',generation=?,updated=? WHERE id=?",
+            (generation, int(time.time()), tid),
+        )
+        return row["kind"], row["goal"]
+
+
+def finish(root, tid, state):
+    previous = {"completed": "claimed", "review": "claimed", "cancelled": "queued"}[
+        state
+    ]
+    with store(root) as db:
+        changed = db.execute(
+            "UPDATE assignments SET state=?,updated=?,goal=NULL WHERE id=? AND state=?",
+            (state, int(time.time()), tid, previous),
+        )
+        if changed.rowcount != 1:
+            raise ValueError("Task already claimed or closed")
+    return {"id": tid, "state": state}
+
+
+def reconcile(root, session):
+    from activity import reader
+
+    with store(root) as db:
+        row = db.execute(
+            "SELECT id FROM assignments WHERE generation=? AND state='claimed'",
+            (session.name,),
+        ).fetchone()
+        if row:
+            state = "review"
+            path = session / "jobs.sqlite"
+            if path.is_file():
+                with reader(path) as ledger:
+                    if ledger.execute(
+                        "SELECT 1 FROM jobs WHERE id=? AND state='completed'",
+                        (row["id"],),
+                    ).fetchone():
+                        state = "completed"
+            db.execute(
+                "UPDATE assignments SET state=?,updated=?,goal=NULL WHERE id=?",
+                (state, int(time.time()), row["id"]),
+            )
