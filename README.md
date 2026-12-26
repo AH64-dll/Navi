@@ -52,6 +52,8 @@ If you set CARGO_TARGET_DIR, use its path in place of target. The original Rust 
 
 ## Engineering notes
 
+- [Project-linked jobs, concurrent Mini workers and draft review](docs/ORCHESTRATION.md)
+
 - [Merge plan, revisions and architecture](docs/MERGE.md)
 - [Verification results and repeatable commands](docs/VERIFICATION.md)
 - [Station agent links](apps/navi/docs/agent-links.md)

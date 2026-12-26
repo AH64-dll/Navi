@@ -35,7 +35,7 @@ def ready():
 
 
 @contextmanager
-def exclusive():
+def exclusive(slot=1):
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     if (
         ROOT.is_symlink()
@@ -43,7 +43,7 @@ def exclusive():
         or ROOT.stat().st_uid != os.getuid()
     ):
         raise PermissionError("Mini requires a private runtime directory")
-    with (ROOT / "lock").open("a") as lock:
+    with (ROOT / ("lock" if slot == 1 else "lock-2")).open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -56,7 +56,7 @@ def prepare(kernel):
 
     if not kernel.is_file() or kernel.stat().st_size > 128 * 1024**2:
         raise ValueError("Expected a readable x86-64 Linux kernel")
-    with exclusive():
+    with exclusive(), exclusive(2):
         with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
             path = Path(tmp)
             shutil.copyfile(kernel, path / "vmlinuz")
@@ -66,8 +66,12 @@ def prepare(kernel):
     return ready()
 
 
-def stop():
-    current = ROOT / "active"
+def marker_path(slot):
+    return ROOT / ("active" if slot == 1 else "active-2")
+
+
+def stop(slot=1):
+    current = marker_path(slot)
     if not current.exists():
         return {"stop_requested": False}
     generation = current.read_text().strip()
@@ -77,25 +81,33 @@ def stop():
     return {"stop_requested": True, "generation": generation}
 
 
-def dispatch(vm, root, task, source, confirmed, invoke):
+def dispatch(vm, root, task, source, confirmed, invoke, slot=1):
     import uuid
 
     import assignments
     import gate
 
-    with exclusive():
+    with exclusive(slot):
         if not ready()["ready"]:
             raise RuntimeError("Mini unavailable. See navid vm doctor.")
-        marker = ROOT / "active"
+        marker = marker_path(slot)
         if marker.exists():
             raise RuntimeError("Previous session interrupted. Use recover-mini.")
         with vm.lock():
             gate.check_allowed(root, "mini")
+            if marker_path(3 - slot).exists() and (
+                usable() < 1536
+                or shutil.disk_usage(ROOT).free < 256 * 1024**2
+                or (os.cpu_count() or 1) < 2
+            ):
+                raise RuntimeError("Insufficient resources for concurrent Mini guests")
             generation = uuid.uuid4().hex
             session = root / generation
             session.mkdir(mode=0o700)
             (session / "mini").touch()
-            marker.write_text(generation)
+            tmp = ROOT / ("starting-" + str(slot))
+            tmp.write_text(generation)
+            os.replace(tmp, marker)
             if task:
                 if not confirmed:
                     raise PermissionError("Confirm queued Python execution")
@@ -114,19 +126,20 @@ def dispatch(vm, root, task, source, confirmed, invoke):
         try:
             receipt = invoke(session, job, task)
         except (KeyboardInterrupt, SystemExit):
-            stop()
+            stop(slot)
             raise
         else:
             marker.unlink(missing_ok=True)
             (ROOT / ("stop-" + generation)).unlink(missing_ok=True)
+            receipt["slot"] = slot
             return receipt
 
 
-def recover(root, rust):
+def recover(root, rust, slot=1):
     import assignments
 
-    with exclusive():
-        marker = ROOT / "active"
+    with exclusive(slot):
+        marker = marker_path(slot)
         if not marker.exists():
             return {"interrupted": 0}
         name = marker.read_text()

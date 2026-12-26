@@ -7,6 +7,7 @@ mod connect;
 mod desk;
 mod detector;
 mod link;
+mod draft_review;
 mod native_runtime;
 mod sessions;
 mod store;
@@ -1507,6 +1508,7 @@ impl App {
             "graph_get" => self.graph_get(p["project_id"].as_str()),
             "aspect_add" => self.add_aspect(p),
             "aspect_set" => self.set_aspect(p),
+            "vm_receipt" => self.vm_receipt(p),
             "task_add" => self.add_task(p),
             "task_set" => self.set_task(p),
             "plan_add" => self.add_plan(p),
@@ -2111,6 +2113,7 @@ fn main() {
         Some("native") => native(),
         Some("vm") => connect::vm(&args[2..]),
         Some("connect") => connect::open(&args[2..]),
+        Some("drafts") => draft_review::run(&args[2..]),
         Some("skills") => connect::skills(&args[2..]),
         Some("runtime") => native_runtime::cli(&args[2..]),
         Some("worker") => native_runtime::worker_cli(&args[2..]),

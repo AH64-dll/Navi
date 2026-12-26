@@ -92,6 +92,6 @@ pub fn vm(args: &[String]) -> crate::Result<()> {
     }
     let err = Command::new("python3").args(["-I","-B","-c",
        "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module('control',run_name='__main__')"])
-       .arg(scripts).args(args).env("NAVI_VM_BINARY",bin).exec();
+       .arg(scripts).args(args).env("NAVI_STATION_SOCKET", crate::paths().1.join("station.sock")).env("NAVI_VM_BINARY",bin).exec();
     Err(err.to_string())
 }

@@ -526,7 +526,13 @@ fn run_pi_rpc_worker(args: &[String]) -> crate::Result<()> {
         unsafe { libc::poll(&mut input, 1, 0) > 0 }
     };
     launch.remove(0);
-    launch.push("--no-mcp".into());
+    // Pi 0.87.1 has no native MCP switch. Retain command_for_pi's
+    // no-tools and no-extensions guards and never retry a failed turn.
+    match std::env::var("NAVI_PI_CLI").as_deref() {
+        Ok("0.87.1") => launch.push("--no-approve".into()),
+        Err(std::env::VarError::NotPresent) => launch.push("--no-mcp".into()),
+        _ => return Err("Unsupported NAVI_PI_CLI version".into()),
+    }
     let cfg = navi_connectors::pi_rpc_runner::PiRpcRunConfig {
         executable,
         args: launch,

@@ -38,11 +38,11 @@ def show(invoke):
 
     threading.Thread(target=worker, daemon=True).start()
 
-    def urgent(cmd):
+    def urgent(cmd, slot):
         try:
             import json
 
-            value = invoke([cmd])
+            value = invoke([cmd, "--slot", slot] if cmd == "stop-mini" else [cmd])
             results.put(
                 value
                 if cmd in ("stop", "stop-mini")
@@ -63,12 +63,27 @@ def show(invoke):
             pass
         root.after(100, pump)
 
+    slot_var = tk.StringVar(root, value="1")
+    busy = set()
+
+    def run_mini(args, slot):
+        try:
+            results.put(f"Mini {slot}: {invoke(args)}")
+        except Exception as exc:
+            results.put(f"Mini {slot}: {exc}")
+        finally:
+            busy.discard(slot)
+
     def submit(cmd):
+        slot = slot_var.get()
         if cmd in ("stop", "stop-mini") and not messagebox.askyesno(
             "Confirm", "Emergency stop?", parent=root
         ):
             return
         if cmd == "mini":
+            if slot in busy:
+                results.put(f"Mini {slot} is busy.")
+                return
             tid = simpledialog.askstring("Mini", "Queued Python task ID", parent=root)
             if not tid:
                 return
@@ -80,16 +95,24 @@ def show(invoke):
                     raise ValueError("Expected queued Python")
                 if not messagebox.askyesno(
                     "Run offline",
-                    "Run this queued task in a disposable Linux guest?\n" + task["id"],
+                    f"Run reviewed task in Mini {slot}?\n"
+                    + task["id"]
+                    + "\nProject: "
+                    + (task.get("project") or "unlinked"),
                     parent=root,
                 ):
                     return
-                cmd = ["mini", "--task", task["id"], "--confirm"]
+                args = ["mini", "--task", task["id"], "--confirm", "--slot", slot]
+                busy.add(slot)
+                threading.Thread(
+                    target=run_mini, args=(args, slot), daemon=True
+                ).start()
+                return
             except Exception as exc:
                 results.put(str(exc))
                 return
         if cmd in ("pause", "stop", "stop-mini"):
-            threading.Thread(target=urgent, args=(cmd,), daemon=True).start()
+            threading.Thread(target=urgent, args=(cmd, slot), daemon=True).start()
         elif not jobs.full():
             jobs.put_nowait(cmd)
         else:
@@ -120,11 +143,13 @@ def show(invoke):
             pady=6,
         ).grid(row=0, column=i, sticky="ew", padx=4)
         bar.grid_columnconfigure(i, weight=1)
+    tk.OptionMenu(bar, slot_var, "1", "2").grid(row=0, column=7)
     actions = tk.Frame(root, bg="#0a192f")
     actions.grid(row=1, column=0, sticky="ew", padx=10, pady=10)
     for i, (cmd, label) in enumerate(
         [
             ("queue", "Task queue"),
+            ("sync-pending", "Sync Station"),
             ("inbox", "Inbox"),
             ("usage", "Planner usage"),
             ("providers", "Providers"),

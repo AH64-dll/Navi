@@ -24,13 +24,17 @@ def store(root):
             db.execute(
                 "CREATE INDEX IF NOT EXISTS assignment_state ON assignments(state,created)"
             )
+            db.execute("""CREATE TABLE IF NOT EXISTS station_links(
+                id TEXT PRIMARY KEY REFERENCES assignments(id), project TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS station_ack(
+                id TEXT PRIMARY KEY REFERENCES station_links(id))""")
             db.execute("BEGIN IMMEDIATE")
             yield db
     except sqlite3.Error as e:
         raise RuntimeError("Cannot update task queue") from e
 
 
-def enqueue(root, kind, goal):
+def enqueue(root, kind, goal, project=None):
     if kind == "fixture":
         goal = FIXTURE
     if (
@@ -53,13 +57,20 @@ def enqueue(root, kind, goal):
             "INSERT INTO assignments VALUES(?,?,?,'queued',?,?,NULL)",
             (tid, kind, goal, now, now),
         )
-    return {"id": tid, "kind": kind, "state": "queued"}
+        result = {"id": tid, "kind": kind, "state": "queued"}
+        if project is not None:
+            db.execute("INSERT INTO station_links VALUES(?,?)", (tid, project))
+            result["project_id"] = project
+    return result
 
 
 def recent(root, count, tid=None):
     with store(root) as db:
         if tid:
-            row = db.execute("SELECT * FROM assignments WHERE id=?", (tid,)).fetchone()
+            row = db.execute(
+                "SELECT * FROM assignments LEFT JOIN station_links USING(id) WHERE id=?",
+                (tid,),
+            ).fetchone()
             if not row:
                 raise ValueError("No such assignment")
             return dict(row)

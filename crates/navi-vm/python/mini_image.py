@@ -22,12 +22,23 @@ def build(target):
     exe = Path("/usr/bin/python3").resolve(strict=True)
     if not re.fullmatch("python3[.]1[1-4]", exe.name):
         raise RuntimeError("Distro Python 3.11 to 3.14 required")
-    std = Path("/usr/lib") / exe.name
+    std = next(
+        (
+            base / exe.name
+            for base in (Path("/usr/lib64"), Path("/usr/lib"))
+            if (base / exe.name / "encodings/__init__.py").is_file()
+        ),
+        None,
+    )
+    if std is None:
+        raise RuntimeError("Distro Python standard library missing")
     paths = {"usr/bin/python3": exe, "init": Path(__file__).with_name("mini_init.py")}
     for p in std.rglob("*"):
         if p.is_symlink() or p.suffix not in (".so", ".py") or not p.is_file():
             continue
         if {
+            "site-packages",
+            "dist-packages",
             "test",
             "tests",
             "idlelib",

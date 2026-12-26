@@ -38,7 +38,7 @@ Look for mini.ready. Top-level ready describes the T3 backend. Rebuild Mini afte
 
 ## Scope and limits
 
-- Mini admits one guest at a time. It uses one virtual CPU and 384 MiB guest RAM. Allow at least 768 MiB available memory and 128 MiB free space after setup.
+- Mini admits up to two guests in separate [worker slots](ORCHESTRATION.md). Each uses one virtual CPU and 384 MiB guest RAM. Allow at least 768 MiB available memory and 128 MiB free space after setup.
 - A new read-only program and writable temporary directory live inside the guest. The Python child runs as UID 65534 with no new privileges, a 128 MiB address space limit, a 15 second CPU limit and a 22 second guest timeout. QEMU has a 65 second host deadline. Input is capped at 64 KiB. Combined output is limited to 32 KiB. Keep the program self-contained.
 - No network adapter, persistent guest disk, host mount or interactive shell is attached. This is a development backend for reviewed programs. The guest can report incorrect results. Never rely on it for hostile code or secrets.
 - Queue contents, local artifacts and receipts can contain sensitive material. Review tasks before dispatch and avoid printing secrets. The host compares the receipt's job and session IDs with the request. These checks do not attest to the guest's integrity.

@@ -320,6 +320,10 @@ requires_openai_auth=false
             )
         if client == "pi":
             env.update(PI_CODING_AGENT_DIR=str(cfg), PI_OFFLINE="1")
+            version = subprocess.run([exe, "--version"], env=env, cwd=cwd, timeout=10,
+                                     capture_output=True, text=True, check=True)
+            if version.stdout.strip() == "0.87.1":
+                env["NAVI_PI_CLI"] = "0.87.1"
             (cfg / "models.json").write_text(
                 json.dumps(
                     {

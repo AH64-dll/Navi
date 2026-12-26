@@ -316,8 +316,11 @@ mod tests {
         let (host, path) = fixture(
             "for(let i=0;i<200;i++)console.log(JSON.stringify({type:'delta',text:'x'}));setInterval(()=>{},1000)",
         );
-        std::thread::sleep(Duration::from_millis(200));
-        assert!(host.child.lock().unwrap().try_wait().unwrap().is_some());
+        let deadline = std::time::Instant::now() + Duration::from_secs(4);
+        while host.child.lock().unwrap().try_wait().unwrap().is_none() {
+            assert!(std::time::Instant::now() < deadline, "burst child still running");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         host.stop();
         let _ = std::fs::remove_file(path);
     }

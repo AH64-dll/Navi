@@ -15,6 +15,7 @@ import assignments
 import gate
 import meter
 import mini
+import station
 from machine import Machine
 from monitor import sample, usable
 from preflight import probe
@@ -100,6 +101,8 @@ def commands(args):
             "dashboard",
             "event",
             "events",
+            "sync-pending",
+            "sync",
             "enqueue",
             "queue",
             "dispatch",
@@ -142,7 +145,19 @@ def commands(args):
         choices=["fixture", "text", "python"],
         help="assignment type for enqueue",
     )
+    parser.add_argument(
+        "--project-id", help="bind enqueue to an exact Station project ID"
+    )
+    parser.add_argument("--slot", type=int, choices=(1, 2), help="Mini worker number")
     opts = parser.parse_args(args)
+    if opts.slot and opts.command not in ("mini", "stop-mini", "recover-mini"):
+        parser.error("--slot requires mini, stop-mini or recover-mini")
+    if opts.project_id is not None and (
+        opts.command != "enqueue" or not opts.project_id
+    ):
+        parser.error("--project-id requires enqueue and a project")
+    if opts.command == "sync" and not opts.task:
+        parser.error("sync requires --task ID")
     if opts.command in ("cancel", "dispatch") and (not opts.task or not opts.confirm):
         parser.error("use --task ID --confirm")
     if opts.command == "enqueue" and not opts.kind:
@@ -151,6 +166,7 @@ def commands(args):
         parser.error("--kind requires enqueue")
     if opts.task is not None and opts.command not in (
         "queue",
+        "sync",
         "dispatch",
         "cancel",
         "mini",
@@ -212,9 +228,9 @@ def commands(args):
             parser.error("prepare-mini requires --kernel FILE --confirm")
         return mini.prepare(opts.kernel)
     if c == "stop-mini":
-        return mini.stop()
+        return mini.stop(opts.slot or 1)
     if c == "recover-mini":
-        return mini.recover(ROOT, rust)
+        return mini.recover(ROOT, rust, opts.slot or 1)
     if c == "mini":
         if not opts.confirm:
             parser.error(
@@ -233,6 +249,7 @@ def commands(args):
             source,
             opts.confirm,
             lambda session, job, task: deliver(session, job, task, None),
+            slot=opts.slot or 1,
         )
     if c == "balance":
         from elastic import monitor
@@ -252,6 +269,10 @@ def commands(args):
         return activity.inbox(ROOT, opts.count)
     if c == "list":
         return dict(activity.jobs(ROOT))
+    if c == "sync-pending":
+        return station.pending(ROOT, opts.count)
+    if c == "sync":
+        return station.sync(ROOT, opts.task)
     if c == "queue":
         return assignments.recent(ROOT, opts.count, opts.task)
     if c == "cancel":
@@ -262,10 +283,12 @@ def commands(args):
         goal = sys.stdin.read(4097).strip()
     if c == "enqueue" and opts.kind == "python":
         goal = sys.stdin.buffer.read(65537).decode("utf-8")
+    if opts.project_id:
+        station.request(opts.project_id)
     with vm.lock():
         gate.check_allowed(ROOT, c)
         if c == "enqueue":
-            return assignments.enqueue(ROOT, opts.kind, goal)
+            return assignments.enqueue(ROOT, opts.kind, goal, opts.project_id)
         if c == "status":
             return {
                 "running": vm.status(),
@@ -364,6 +387,9 @@ def deliver(session, job, task, cid):
         if task:
             try:
                 assignments.finish(ROOT, task, "review")
+                notification = station.notify(ROOT, task)
+                if notification and notification.get("pending"):
+                    print(notification["retry"], file=sys.stderr)
             except (RuntimeError, ValueError):
                 print("Reconcile queue with recover", file=sys.stderr)
         try:
@@ -411,6 +437,10 @@ def deliver(session, job, task, cid):
             "action": "unavailable",
             "message": "Job completed. Check saved evidence before retrying.",
         }
+    if task:
+        notification = station.notify(ROOT, task)
+        if notification:
+            result["station"] = notification
     return result
 
 

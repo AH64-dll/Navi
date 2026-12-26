@@ -2062,6 +2062,55 @@ impl App {
         Ok(json!({"id":id}))
     }
 
+    // Record a review request only. A guest exit status cannot certify project work.
+    pub fn vm_receipt(&self, p: &Value) -> Result<Value> {
+        let project = p["project_id"].as_str().ok_or("Missing project")?;
+        let state = self.state.lock().unwrap();
+        let db = &state.db;
+        if !db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1)",
+                [project],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(|e| e.to_string())?
+        {
+            return Err("Unknown project".into());
+        }
+        if p.get("assignment").is_none() {
+            return Ok(json!({"project_id":project}));
+        }
+        let assignment = p["assignment"].as_str().ok_or("Missing assignment")?;
+        if assignment.len() != 32
+            || !assignment
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        {
+            return Err("Invalid assignment".into());
+        }
+        let outcome = match p["state"].as_str() {
+            Some("completed") => "Review VM result",
+            Some("review") => "Investigate VM execution",
+            _ => return Err("Expected closed assignment".into()),
+        };
+        let task = format!("tsk-vm-{assignment}");
+        db.execute(
+            "INSERT INTO tasks(id,project_id,title,state,weight,created,updated)
+             VALUES(?1,?2,?3,'todo',0,?4,?4) ON CONFLICT(id) DO NOTHING",
+            params![task, project, format!("{outcome} {assignment}"), now()],
+        )
+        .map_err(|e| e.to_string())?;
+        let owner: String = db
+            .query_row("SELECT project_id FROM tasks WHERE id=?1", [&task], |r| {
+                r.get(0)
+            })
+            .map_err(|e| e.to_string())?;
+        if owner != project {
+            return Err("Assignment belongs to another project".into());
+        }
+        Ok(json!({"project_id":project,"task_id":task}))
+    }
+
     pub fn add_task(&self, p: &Value) -> Result<Value> {
         let project = self.resolve_project(p["project_id"].as_str().ok_or("Missing project")?)?;
         let project_id = project["id"].as_str().ok_or("Missing project id")?;
@@ -2104,7 +2153,10 @@ impl App {
             .map_err(|_| "Unknown task".to_string())?;
         check_graph_links(&state.db, &project_id, None, p["aspect_id"].as_str())?;
         if p["state"].as_str().is_some_and(|state| {
-            !matches!(state, "todo" | "in_progress" | "done" | "blocked" | "dropped")
+            !matches!(
+                state,
+                "todo" | "in_progress" | "done" | "blocked" | "dropped"
+            )
         }) {
             return Err("Invalid task state".into());
         }
