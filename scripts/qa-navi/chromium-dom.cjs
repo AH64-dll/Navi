@@ -21,7 +21,10 @@ async function main(){
    const ok=(v,why)=>{if(!v)throw Error(why)};ok(typeof fn==='function','no real content listener');
    for(let i=-2;i<32;i++){
     const a=await fn({type:'observe'});const ref=a.elements.find(x=>x.name===name)?.ref;ok(ref,'not found');ok(!JSON.stringify(a).includes('QA-LOCAL-PRIVATE'),'sensitive value');
-    const start=performance.now(), r=await fn({type:'click',document:a.document,ref});const clicked=performance.now();ok(r.ok,'click refused:'+r.error);
+    const count=window.clickCount;
+    const expired=await fn({type:'click',document:a.document,ref,expires:Date.now()-1});
+    ok(!expired.ok&&window.clickCount===count,'expired target clicked');
+    const start=performance.now(), r=await fn({type:'click',document:a.document,ref,expires:Date.now()+3000});const clicked=performance.now();ok(r.ok,'click refused:'+r.error);
     state=state==='Home'?'Settings':'Home';name=state==='Home'?'Open Settings':'Close Settings';
     const b=await fn({type:'observe'});ok(b.elements.some(x=>x.name===name)&&document.getElementById('view').textContent===state,'no state readback');
     await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
@@ -29,7 +32,7 @@ async function main(){
    }
    const a=await fn({type:'observe'});const ref=a.elements.find(x=>x.name===name).ref;
    document.getElementById('toggle').textContent='Preference changed';const before=window.clickCount;
-   const stale=await fn({type:'click',document:a.document,ref});ok(!stale.ok&&window.clickCount===before,'stale target clicked');
+   const stale=await fn({type:'click',document:a.document,ref,expires:Date.now()+3000});ok(!stale.ok&&stale.error.includes('changed')&&window.clickCount===before,'stale target clicked');
    return {click_ms:samples,click_to_2raf_readback_ms:painted,total_including_warmups:window.clickCount,stale_rename_refused:true};
   });
   assert.equal(requests,1);assert(!unexpected.length);assert.equal(res.total_including_warmups,34);

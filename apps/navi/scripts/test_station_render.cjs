@@ -2,7 +2,7 @@
    Stock browser sandbox is mandatory. Only the dedicated temp profile is used. */
 'use strict';
 const assert=require('node:assert/strict');
-const fs=require('node:fs'),path=require('node:path'),{pathToFileURL}=require('node:url');
+const fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.NAVI_TEST_PLAYWRIGHT||'playwright');
 async function test(){
   if(!process.env.NAVI_TEST_CHROMIUM)throw Error('Set NAVI_TEST_CHROMIUM to your test Chromium executable.');
@@ -27,7 +27,15 @@ async function test(){
           }}}};
         });
         const start=Date.now();
-        await page.goto(pathToFileURL(path.join(__dirname,'../ui/index.html')).href);
+        const ui=path.resolve(__dirname,'../ui');
+        await context.route('**/*',route=>{
+          const url=new URL(route.request().url());
+          if(url.origin!=='https://navi-station.invalid')return route.abort();
+          const local=path.resolve(ui,'.'+url.pathname);
+          if(!local.startsWith(ui+path.sep)||!fs.existsSync(local)||!fs.statSync(local).isFile())return route.abort();
+          return route.fulfill({path:local});
+        });
+        await page.goto('https://navi-station.invalid/index.html');
         await page.waitForFunction(()=>document.querySelector('#workspace-badge')?.textContent==='Isolated test');
         const settings=page.locator('#empty-settings');
         await settings.click();

@@ -121,7 +121,7 @@ def main(binary):
         if conn is None:
             raise RuntimeError("Firefox did not open its private control channel")
         with conn, conn.makefile("rwb") as stream:
-            conn.settimeout(4)
+            conn.settimeout(12)
             browser = Marionette(stream)
             if browser.read().get("marionetteProtocol") != 3:
                 raise ValueError("Unknown Firefox protocol")

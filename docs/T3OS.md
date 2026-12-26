@@ -1,6 +1,6 @@
 # Navi VM for T3 OS — Linux pilot
 
-**Untested development build.** The last tested baseline was 884a5ab. The changes below have been compiled without running the test suites.
+**Hardware qualification pending.** Tests covered the host provisioning sequence with simulated libvirt, real QCOW2 overlays, setup media, mutual TLS and the offline browser fixture. Mini booted a separate Linux guest under QEMU TCG. An installed T3 OS guest still needs a boot and task run on a KVM host with vsock.
 
 This branch adds a T3 OS guest backend alongside the original Station workspace. It is an engineering pilot. The host UI, guest service and on-device model logins still need qualification on real hardware. No ISO, personal profile, account secrets or existing virtual disks are included.
 

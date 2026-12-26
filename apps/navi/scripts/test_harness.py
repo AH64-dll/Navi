@@ -126,9 +126,9 @@ class HarnessTests(unittest.TestCase):
             "NAVI_APP_DIR": str(ROOT),
             "HOME": str(self.fx.home),
             "STUB_OUT": str(self.fx.out),
-            "NAVI_SYSTEM_PATH": "/nope-system",
+            "NAVI_SYSTEM_PATH": "/usr/bin:/bin",
             "NAVI_USER_PATH_DEFAULT": "",
-            "SHELL": "/bin/bash",
+            "SHELL": "/bin/false" if self._testMethodName == "test_discovery_and_executable_classification" else "/bin/bash",
             "PATH": f"{self.fx.stubbin}:/usr/bin:/bin",
         })
         for key in ("NAVI_MANAGED_TERMINALS", "NAVI_TEST_WORKER_SCRIPT"):
@@ -228,7 +228,12 @@ class HarnessTests(unittest.TestCase):
             "cwd": "inherit", "resume_default": "new",
             "size": {"cols": 97, "rows": 33},
             "interrupt_keys": []}])
-        self.assertTrue(self.call("settings", settings)["ok"])
+        self.assertFalse(self.call("settings", settings)["ok"])
+        profile=next(p for p in settings["profiles"] if p["id"]=="claude")
+        del profile["env"]["NAVI_TEST_TOKEN"]
+        profile["env"]["SAMPLE_VALUE"]="fixture"
+        result=self.call("settings", settings)
+        self.assertTrue(result["ok"],result)
 
         created = self.call("create", {
             "profile": "claude", "name": "work",
@@ -250,7 +255,7 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(argv[start + 2:], ["-n", "work", "--flag", "with space"])
         self.assertEqual(result["native_id"], uuid)
 
-        # Exact env: env -i base + profile env; secrets present in pane but
+        # Exact env: env -i base + profile env; reserved variables refused and
         # never stored anywhere the daemon writes.
         env_map = {}
         for line in (self.fx.out / "claude.env").read_text().splitlines():
@@ -262,7 +267,8 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(env_map["TERM"], "tmux-256color")
         self.assertEqual(env_map["COLORTERM"], "truecolor")
         self.assertEqual(env_map["STUB_OUT"], str(self.fx.out))
-        self.assertEqual(env_map["NAVI_TEST_TOKEN"], "sekrit")
+        self.assertNotIn("NAVI_TEST_TOKEN",env_map)
+        self.assertEqual(env_map["SAMPLE_VALUE"], "fixture")
         self.assertNotIn("TMUX", env_map)
 
         # Geometry from profile size.
@@ -275,7 +281,8 @@ class HarnessTests(unittest.TestCase):
             "SELECT env_keys, argv, native_id FROM sessions WHERE id=?",
             (target,)).fetchone()
         keys = json.loads(row[0])
-        self.assertIn("NAVI_TEST_TOKEN", keys)
+        self.assertNotIn("NAVI_TEST_TOKEN", keys)
+        self.assertIn("SAMPLE_VALUE",keys)
         self.assertNotIn("sekrit", row[1])
         self.assertEqual(row[2], uuid)
         db.close()

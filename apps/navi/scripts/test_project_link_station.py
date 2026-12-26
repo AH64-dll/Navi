@@ -18,6 +18,7 @@ def main(binary):
         # Do not launch tmux, external harnesses, or any host CLI; the progress database needs none.
         env = dict(HOME=str(root/"home"), PATH=str(root/"empty-bin"), NAVI_ISOLATED="1",
                    NAVI_DATA_DIR=str(root/"data"), NAVI_RUNTIME_DIR=str(root/"run"),
+                   NAVI_APP_DIR=str(Path(__file__).resolve().parents[1]),
                    NAVI_HARNESS="codex", NAVI_OPENCODE_BRIDGE="0")
         station = subprocess.Popen([navid,"serve"],cwd=root,env=env,stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True)

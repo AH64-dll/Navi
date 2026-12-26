@@ -1941,7 +1941,9 @@ impl App {
             out["unscoped"] = json!(true);
             return Ok(out);
         };
-        let task = self.tail_task(&project_id, p, &text)?;
+        // Task IDs resemble secret keys. Match only canonical project IDs against the
+        // bounded source before redaction. Persist and report the redacted text only.
+        let task = self.tail_task(&project_id, p, &clip_tail(&capture, 64 * 1024))?;
         let Some(verdict) = parse_tail(&row.harness, &text) else {
             return Ok(out);
         };
@@ -2033,7 +2035,10 @@ impl App {
                 None => Err(format!("Unknown task: {id}")),
             };
         }
-        for hint in task_hints(text) {
+        for hint in task_hints(text).into_iter().rev().filter(|h| {
+            h.strip_prefix("tsk-")
+                .is_some_and(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        }) {
             if let Some(task) = self.tail_task_row(project_id, &hint)? {
                 return Ok(Some(task));
             }

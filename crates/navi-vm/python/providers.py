@@ -100,14 +100,42 @@ async def acp(rpc, model, prompt, cwd):
     s = await rpc.call("session/new", {"cwd": cwd, "mcpServers": []})
     sid = s["sessionId"]
     rpc.session = sid
-    m = s.get("models") or init.get("models") or {}
-    avail = m.get("availableModels") or m.get("available") or []
-    ids = [
-        x if isinstance(x, str) else (x.get("modelId") or x.get("id")) for x in avail
-    ]
-    if model not in ids:
-        raise ValueError("requested model unavailable")
-    await rpc.call("session/set_model", {"sessionId": sid, "modelId": model})
+    # Current ACP clients use configOptions instead of the older models extension.
+    config = next(
+        (
+            item
+            for item in s.get("configOptions") or []
+            if item.get("category") == "model" or item.get("id") == "model"
+        ),
+        None,
+    )
+    if config is not None:
+        choices = set()
+        for option in config.get("options", []):
+            for choice in option.get("options", [option]):
+                choices.add(choice.get("value"))
+        if model not in choices:
+            raise ValueError("requested model unavailable")
+        if config.get("currentValue") != model:
+            selected = await rpc.call(
+                "session/set_config_option",
+                {"sessionId": sid, "configId": config["id"], "value": model},
+            )
+            if not any(
+                c.get("id") == config["id"] and c.get("currentValue") == model
+                for c in selected.get("configOptions", [])
+            ):
+                raise ValueError("unconfirmed model selection")
+    else:
+        models = s.get("models") or init.get("models") or {}
+        avail = models.get("availableModels") or models.get("available") or []
+        ids = [
+            x if isinstance(x, str) else (x.get("modelId") or x.get("id"))
+            for x in avail
+        ]
+        if model not in ids:
+            raise ValueError("requested model unavailable")
+        await rpc.call("session/set_model", {"sessionId": sid, "modelId": model})
     r = await rpc.call(
         "session/prompt",
         {

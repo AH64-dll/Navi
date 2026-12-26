@@ -379,6 +379,10 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(graph["signals"], [], graph)
         # Two projects are registered, so an unscoped graph is an error instead
         # of a silent pick of the first one (BUG-083/090).
+        beta=self.folder/"beta"
+        beta.mkdir()
+        added=self.call("project_add", {"name":"Beta","path":str(beta.resolve())})
+        self.assertTrue(added["ok"],added)
         unscoped = self.call("graph_get", {})
         self.assertFalse(unscoped["ok"], unscoped)
         self.assertIn("Select a project", unscoped["error"], unscoped)

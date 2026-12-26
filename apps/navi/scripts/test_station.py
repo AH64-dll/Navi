@@ -82,30 +82,15 @@ class StationTests(unittest.TestCase):
 
     def test_permission_refusal_is_an_rpc_error(self):
         """BUG-006: a refusing gateway is a failure, not an ok:true no-op."""
-        app = self.folder / "stub-app"
-        (app / "workers").mkdir(parents=True)
-        (app / "workers" / "opencode_gateway.py").write_text(
-            "import json, sys\n"
-            "args = sys.argv[1:]\n"
-            "ident = args[args.index('--id') + 1] if '--id' in args else ''\n"
-            "if ident.startswith('refuse'):\n"
-            "    print(json.dumps({'replied': False, 'error': 'a gated tool may not run this'}))\n"
-            "elif ident.startswith('silent'):\n"
-            "    print(json.dumps({'replied': False}))\n"
-            "else:\n"
-            "    print(json.dumps({'replied': True, 'endpoint': '/api/permission/ok'}))\n")
-        self.process.terminate(); self.process.wait(timeout=3)
-        self.environment["NAVI_APP_DIR"] = str(app)
-        self.start()
-        refused = self.call("permission_reply", {"id": "refuse-1", "decision": "deny"})
-        self.assertFalse(refused["ok"], refused)
-        self.assertIn("a gated tool may not run this", refused["error"])
-        silent = self.call("permission_reply", {"id": "silent-1", "decision": "deny"})
-        self.assertFalse(silent["ok"], silent)
-        self.assertIn("did not accept the permission decision", silent["error"])
-        allowed = self.call("permission_reply", {"id": "allow-1", "decision": "allow"})
-        self.assertTrue(allowed["ok"], allowed)
-        self.assertTrue(allowed["result"]["replied"])
+        # The retired Python gateway is no longer loaded. Isolated Station
+        # cannot acknowledge a nonexistent approval through the host bridge.
+        for decision in ("deny","allow","always"):
+            refused=self.call("permission_reply",{"id":"acp-perm-expired","decision":decision})
+            self.assertFalse(refused["ok"],refused)
+            self.assertIn("no longer active",refused["error"])
+        invalid=self.call("permission_reply",{"id":"refuse-1","decision":"unsupported"})
+        self.assertFalse(invalid["ok"],invalid)
+        self.assertIn("Permission decision",invalid["error"])
 
     def test_message_pages_walk_backwards_without_gaps(self):
         """BUG-047: the rowid cursor pages past the 500-row cap."""
@@ -320,7 +305,8 @@ class StationTests(unittest.TestCase):
 
     def test_crashed_worker_is_restarted_with_backoff(self):
         script = self.folder / "fake_worker.py"
-        script.write_text("import sys, time\ntime.sleep(1.2)\nsys.exit(3)\n")
+        script.write_text("#!/usr/bin/python3\nimport sys, time\ntime.sleep(1.2)\nsys.exit(3)\n")
+        script.chmod(0o700)
         self.process.terminate(); self.process.wait(timeout=3)
         self.environment["NAVI_TEST_WORKER_SCRIPT"] = str(script)
         self.start()

@@ -152,7 +152,10 @@ pub fn worker_cli(args: &[String]) -> crate::Result<()> {
             );
             Ok(())
         }
-        Some("bridge") => Err("Bundled OpenCode bridge is unavailable; use an explicitly configured supported client".into()),
+        Some("bridge") => Err(
+            "Bundled OpenCode bridge is unavailable; use an explicitly configured supported client"
+                .into(),
+        ),
         Some("agent") => run_native_agent_worker(&args[1..]),
         Some("acp") => run_acp_worker(&args[1..]),
         Some("pi-rpc") => run_pi_rpc_worker(&args[1..]),
@@ -187,7 +190,7 @@ impl<W: Write> navi_agent::agent_loop::ModelClient for TextStreamingClient<W> {
         messages: &[navi_types::Message],
         tools: &[navi_types::ToolDefinition],
     ) -> navi_types::NaviResult<navi_types::Message> {
-        let system=format!("{system}{}", self.references);
+        let system = format!("{system}{}", self.references);
         let mut output = Ok(());
         let message =
             self.http
@@ -422,8 +425,13 @@ fn run_pi_rpc_worker(args: &[String]) -> crate::Result<()> {
     let executable = flag_value(args, "--executable").unwrap_or("pi").to_string();
     let cwd = flag_value(args, "--cwd").map(PathBuf::from);
     let prompt = flag_value(args, "--prompt").unwrap_or("").to_string();
+    let model = flag_value(args, "--model").ok_or("Pi requires an explicit provider/model")?;
+    let mut launch = navi_connectors::pi_rpc::command_for_pi(&executable, model, None)
+        .map_err(|e| e.to_string())?;
+    launch.remove(0);
     let cfg = navi_connectors::pi_rpc_runner::PiRpcRunConfig {
         executable,
+        args: launch,
         cwd,
         prompt,
         ..navi_connectors::pi_rpc_runner::PiRpcRunConfig::default()

@@ -33,6 +33,46 @@ class Providers(unittest.TestCase):
                 self.invoke(name, "wrong-model")
 
     def test_cancel(self):
-        with patch.dict(os.environ, HANG="1"):
-            with self.assertRaises(TimeoutError):
-                self.invoke("opencode", timeout=0.3)
+        with patch.dict(os.environ, HANG="1"), self.assertRaises(TimeoutError):
+            self.invoke("opencode", timeout=0.3)
+
+    def test_config_model_selection(self):
+        from unittest.mock import AsyncMock, Mock
+
+        from providers import acp
+
+        config = {
+            "id": "provider-model",
+            "category": "model",
+            "currentValue": "old",
+            "options": [{"options": [{"value": "chosen"}]}],
+        }
+        for selection in ("chosen", "old", None):
+            with self.subTest(selection=selection):
+                rpc = Mock()
+                rpc.call = AsyncMock(
+                    side_effect=[
+                        {},
+                        {"sessionId": "s1", "configOptions": [config]},
+                        {"configOptions": [dict(config, currentValue=selection)]},
+                        {"stopReason": "end_turn"},
+                    ]
+                )
+                if selection == "chosen":
+                    asyncio.run(acp(rpc, "chosen", "test", "/tmp"))
+                    self.assertEqual(rpc.call.await_args.args[0], "session/prompt")
+                else:
+                    with self.assertRaisesRegex(ValueError, "unconfirmed"):
+                        asyncio.run(acp(rpc, "chosen", "test", "/tmp"))
+                    self.assertEqual(rpc.call.await_count, 3)
+                self.assertEqual(
+                    rpc.call.await_args_list[2].args,
+                    (
+                        "session/set_config_option",
+                        {
+                            "sessionId": "s1",
+                            "configId": "provider-model",
+                            "value": "chosen",
+                        },
+                    ),
+                )

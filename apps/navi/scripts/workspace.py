@@ -276,7 +276,7 @@ def rpc(p, req):
 def station(p):
     try:
         reply = rpc(p, {"op": "ping"})
-    except (FileNotFoundError, ConnectionRefusedError):
+    except (FileNotFoundError, ConnectionRefusedError, ConnectionResetError, BrokenPipeError):
         return None
     result = reply.get("result")
     if reply.get("ok") is not True or not isinstance(result, dict) or result.get("workspace") != {

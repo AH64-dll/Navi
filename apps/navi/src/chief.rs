@@ -1668,16 +1668,7 @@ impl App {
         }
         // BUG-006: a refusal is exit 0 with `{replied:false,error}` on stdout,
         // so the payload itself has to carry the failure to the UI.
-        let reply = self.gateway_op(&args)?;
-        let refusal = reply["error"].as_str().unwrap_or_default().trim();
-        if reply["replied"].as_bool() != Some(true) || !refusal.is_empty() {
-            return Err(if refusal.is_empty() {
-                "OpenCode did not accept the permission decision".into()
-            } else {
-                refusal.to_string()
-            });
-        }
-        Ok(reply)
+        validate_permission_reply(self.gateway_op(&args)?)
     }
 
     pub fn form_reply(
@@ -7985,9 +7976,46 @@ fn launch_prompt(text: &str, profile: &Value, projects: &[Value]) -> Option<Stri
     (!body.is_empty() && !place && body.split_whitespace().count() <= 60).then(|| body.to_string())
 }
 
+fn validate_permission_reply(reply: Value) -> Result<Value> {
+    let refusal = reply["error"].as_str().unwrap_or_default().trim();
+    if reply["replied"].as_bool() != Some(true) || !refusal.is_empty() {
+        return Err(if refusal.is_empty() {
+            "OpenCode did not accept the permission decision".into()
+        } else {
+            refusal.to_string()
+        });
+    }
+    Ok(reply)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gateway_requires_explicit_permission_acknowledgement() {
+        let accepted = json!({"replied": true});
+        assert_eq!(
+            validate_permission_reply(accepted.clone()).unwrap(),
+            accepted
+        );
+        for refused in [
+            json!({}),
+            json!({"replied":false}),
+            json!({"replied":"true"}),
+        ] {
+            assert!(validate_permission_reply(refused).is_err());
+        }
+        for replied in [true, false] {
+            assert_eq!(
+                validate_permission_reply(json!({"replied": replied, "error":" denied "}))
+                    .unwrap_err()
+                    .to_string(),
+                "denied"
+            );
+        }
+    }
+
     #[test]
     fn command_popped_before_stop_cannot_adopt_new_generation() {
         let generation = AtomicU64::new(4);
@@ -8000,7 +8028,10 @@ mod tests {
         generation.fetch_add(1, Ordering::SeqCst);
         assert!(popped.into_current(&generation).is_none());
 
-        let next = QueuedCommand { params: params.clone(), generation: 5 };
+        let next = QueuedCommand {
+            params: params.clone(),
+            generation: 5,
+        };
         assert_eq!(next.into_current(&generation), Some((params, 5)));
     }
 
@@ -8033,7 +8064,10 @@ mod tests {
         }
         drop(receiver);
         reader.join().unwrap();
-        assert!(rx.try_recv().is_err(), "reader drained beyond its bounded queue");
+        assert!(
+            rx.try_recv().is_err(),
+            "reader drained beyond its bounded queue"
+        );
     }
 
     #[test]

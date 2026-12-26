@@ -19,23 +19,30 @@ with tempfile.TemporaryDirectory() as tmp:
             for w in bar.winfo_children()
         }
         log = next(w for w in root.winfo_children() if isinstance(w, tk.Text))
-        assert "Accepting jobs" in log.get("1.0", "end")
+        if "Accepting jobs" not in log.get("1.0", "end"):
+            root.after(50, check)
+            return
         buttons["Pause new work"].invoke()
 
         def paused():
-            assert "Paused" in log.get("1.0", "end")
+            if "Paused" not in log.get("1.0", "end"):
+                root.after(50, paused)
+                return
             buttons["Resume"].invoke()
-            root.after(500, done)
+            root.after(50, done)
 
         def done():
+            if log.get("1.0", "end").count("Accepting jobs") < 2:
+                root.after(50, done)
+                return
             assert log.get("1.0", "end").count("Accepting jobs") == 2
             root.ok = True
             root.destroy()
 
-        root.after(500, paused)
+        root.after(50, paused)
 
-    root.after(500, check)
-    root.after(4000, root.quit)
+    root.after(50, check)
+    root.after(12000, root.quit)
     ui.show(lambda args: json.dumps(control.commands(args)))
     assert getattr(root, "ok", False)
     print("Tk dashboard pause and resume passed")

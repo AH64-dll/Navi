@@ -190,7 +190,8 @@ fn drive_turn(
                 .and_then(|()| stdin.flush())
                 .map_err(NaviError::from);
             let _ = write_tx.send(result);
-            // Dropping stdin here gives Pi EOF after the single command.
+            // Real Pi treats EOF as cancellation. Keep the input pipe open until agent_end.
+            stdin
         }
     });
 
@@ -219,7 +220,7 @@ fn drive_turn(
             return Err(NaviError::Internal("Pi writer thread stopped".into()));
         }
     }
-    writer
+    let input_guard = writer
         .join()
         .map_err(|_| NaviError::Internal("Pi writer thread panicked".into()))?;
 
@@ -249,6 +250,7 @@ fn drive_turn(
         }
     }
 
+    drop(input_guard);
     let status = wait_for_exit(child, deadline)?;
     if drain_to_eof(&frame_rx, deadline) {
         let _ = reader.join();
