@@ -33,3 +33,24 @@ class Memory(unittest.TestCase):
         self.assertFalse(
             any(c.args[0] == "update-memory-device" for c in vm.run.call_args_list)
         )
+
+    @patch("time.sleep")
+    def test_busy_manager_skips_sample_and_rechecks_boot(self, sleep):
+        vm = Mock()
+        vm.status.side_effect = ["u", "replacement"]
+        vm.lock.side_effect = [BlockingIOError(), nullcontext()]
+        policy = Mock()
+        monitor(vm, policy)
+        sleep.assert_called_once_with(5)
+        policy.assert_not_called()
+        vm.run.assert_not_called()
+
+    def test_io_pressure_blocks_admission_hint(self):
+        from monitor import sample
+
+        for io, expected in [(0, False), (10.5, True), (None, True)]:
+            with patch("monitor._psi", side_effect=[0, 0, io]) as psi:
+                stats = sample()
+                psi.assert_called_with("/proc/pressure/io")
+                self.assertEqual(stats["pressure"], expected)
+                self.assertEqual(stats["io_pressure_avg10"], io)

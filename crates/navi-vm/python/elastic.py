@@ -89,7 +89,14 @@ def monitor(vm, rust):
     last = None
     supported = True
     while True:
-        with vm.lock():
+        try:
+            lock = vm.lock()
+        except BlockingIOError:
+            # Give dispatch and emergency controls priority. This was not a healthy sample.
+            since = time.monotonic()
+            time.sleep(5)
+            continue
+        with lock:
             if vm.status() != uid:
                 return
             tree = ET.fromstring(vm.run("dumpxml", uid))

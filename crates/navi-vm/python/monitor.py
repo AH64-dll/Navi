@@ -11,7 +11,7 @@ def _read(path):
 
 def _psi(path):
     try:
-        line = next(l for l in _read(path).splitlines() if l.startswith("some "))
+        line = next(row for row in _read(path).splitlines() if row.startswith("some "))
         tok = next(t for t in line.split() if t.startswith("avg10="))
         return float(tok[6:])
     except (StopIteration, ValueError):
@@ -34,10 +34,11 @@ def _available_mib():
 
 
 def sample():
-    mem, cpu = _psi("/proc/pressure/memory"), _psi("/proc/pressure/cpu")
+    pressure = [_psi(f"/proc/pressure/{kind}") for kind in ("memory", "cpu", "io")]
     return {
         "available_mib": _available_mib(),
-        "pressure": mem is None or cpu is None or max(mem, cpu) > 10.0,
+        "pressure": any(value is None or value > 10.0 for value in pressure),
+        "io_pressure_avg10": pressure[2],
         "cpu_count": os.cpu_count() or 0,
         "memory_current": _int("/sys/fs/cgroup/memory.current"),
         "memory_max": _int("/sys/fs/cgroup/memory.max"),

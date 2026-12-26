@@ -1,6 +1,6 @@
 # Navi VM for T3 OS — Linux pilot
 
-**Offline pilot verified on one Fedora host.** T3 OS Alpha 0.0.5 at 64f8339 installed in a 64 GiB file-backed QEMU/KVM disk. First boot completed. Four offline boots returned identical 640 × 360 Blood Browser screenshots through the authenticated vsock service. The first used a reviewed assignment. Two further cycles took 24.08 and 24.53 seconds with a 23-second startup wait. A fourth job completed during a storage slowdown. All four retained their receipts after reset. This covers a fixed local page and short runs only.
+**Offline pilot verified on one Fedora host.** T3 OS Alpha 0.0.5 at 64f8339 installed in a 64 GiB file-backed QEMU/KVM disk. First boot completed. Five offline boots returned identical 640 × 360 Blood Browser screenshots through the authenticated vsock service. The first used a reviewed assignment. Two further cycles took 24.08 and 24.53 seconds with a 23-second startup wait. A fourth job completed during a storage slowdown. The fifth used virtio-mem. All five retained their receipts after reset. This covers a fixed local page and short runs only.
 
 This branch adds a T3 OS guest backend alongside the original Station workspace. It is an engineering pilot. The host UI and on-device model logins still need qualification on real hardware. No ISO, personal profile, account secrets or existing virtual disks are included.
 
@@ -82,6 +82,8 @@ Guest text work is disabled by default. It requires a separately authorized acco
 - The prior Anu and Agent Connector functionality remains separate. The original limitations in the [merge verification](VERIFICATION.md) still apply to live Cloudflare tunnels and native Bubblewrap sessions.
 
 ## Experimental resource control
+
+On the Fedora pilot the monitor recovered from a busy management lock and withheld its admission hint during elevated storage pressure. It treats a missing sample or a ten-second Linux PSI average above 10 percent for CPU, memory or I/O as pressure. A skipped lock resets the healthy period. After 30 healthy seconds the guest grew from 8192 to 9216 MiB. A manual request to release the extra GiB succeeded. Guest MemTotal increased by 1048576 KiB and returned to its original value. The libvirt user session rejected CPU tuning, reported as cpu_weight_applied=false.
 
 Use the fixed allocation for initial testing. On a separate test host with sufficient spare capacity, try `./bin/navid vm start --cpus 8 --extra-gib 4` and run `./bin/navid vm balance` in a second terminal. Stop the monitor with Ctrl+C. The guest continues running. The optional memory device requires virtio-mem support on both sides. The monitor samples every five seconds and requests at most 1 GiB per step after 30 healthy seconds of growth headroom. It retains a 4 GiB host reserve in the growth calculation, requests shrinkage under pressure and waits for outstanding requests. The reserve is a policy target. A busy guest may fail to release RAM. The monitor also requests lower CPU shares under pressure where supported. Its admission hint is advisory. CPU shares do not enforce a hard cap. No GPU passthrough is configured.
 
