@@ -1,0 +1,25 @@
+[Unit]
+Description=Navi guest VM service
+After=navi-seed.service
+Requires=navi-seed.service
+
+[Service]
+Type=simple
+User=naviworker
+Environment=PATH=/opt/navi-venv/bin:/usr/local/bin:/usr/bin:/bin
+Group=naviworker
+ExecStart=/run/navi-guest/navi-vm guest /run/navi-guest
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+Restart=no
+TimeoutStopSec=10
+RuntimeMaxSec=360
+ProtectSystem=strict
+ReadWritePaths=/home/naviworker
+WorkingDirectory=/home/naviworker
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

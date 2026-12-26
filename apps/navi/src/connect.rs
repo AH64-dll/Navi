@@ -66,3 +66,32 @@ pub fn context(query: &str) -> String {
         notes.join("\n")
     )
 }
+
+/// Allow host VM commands only from a personal Station launch.
+pub fn vm(args: &[String]) -> crate::Result<()> {
+    if std::env::var_os("NAVI_WORKSPACE_PROFILE").is_some()
+        || std::env::var("NAVI_ISOLATED").as_deref() == Ok("1")
+        || std::env::var("NAVI_WINDOW_MODE").as_deref() == Ok("sandbox")
+    {
+        return Err("VM administration is unavailable inside a sandbox.".into());
+    }
+    let bin = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .with_file_name("navi-vm");
+    let root = bin.parent().unwrap();
+    let scripts = [
+        root.join("navi-vm-python"),
+        root.join("../crates/navi-vm/python"),
+        root.join("../../crates/navi-vm/python"),
+    ]
+    .into_iter()
+    .find(|p| p.join("control.py").is_file())
+    .ok_or("VM scripts missing. Run scripts/build-linux.sh or install the complete bundle.")?;
+    if !bin.is_file() {
+        return Err("Missing navi-vm executable".into());
+    }
+    let err = Command::new("python3").args(["-I","-B","-c",
+       "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module('control',run_name='__main__')"])
+       .arg(scripts).args(args).env("NAVI_VM_BINARY",bin).exec();
+    Err(err.to_string())
+}

@@ -1,5 +1,7 @@
 # Navi for Linux
 
+The [T3 OS guest pilot](docs/T3OS.md) adds an optional KVM backend. Start with `./bin/navid vm doctor`. Live guest operation still needs hardware qualification.
+
 Navi Station and Navi Connect share one Rust workspace. Launch Station for desktop work. Open Connect for personal chat, friends, channels, routines, memory and the vault. Connect runs independently, so the desktop daemon can stay small and work offline.
 
 ## Start the Linux build

@@ -2029,6 +2029,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "navi-vm"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "navi-voice"
 version = "0.2.0"
 dependencies = [

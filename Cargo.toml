@@ -11,6 +11,7 @@ members = [
     "crates/navi-hands",
     "apps/navi",
     "crates/navi-skills",
+    "crates/navi-vm",
     "crates/peer-protocol",
     "crates/peer-hub",
     "crates/core",

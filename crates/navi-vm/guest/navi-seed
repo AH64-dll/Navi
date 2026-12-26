@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+MNT=""; STAGE=""
+cleanup() {
+  local rc=$?
+  if [[ -n $STAGE ]]; then rm -rf -- "$STAGE" || rc=1; fi
+  if [[ -n $MNT ]]; then
+    umount -- "$MNT" 2>/dev/null || umount -l -- "$MNT" 2>/dev/null || rc=1
+    rmdir -- "$MNT" 2>/dev/null || true
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT; trap 'exit 143' TERM INT HUP
+dev=/dev/disk/by-label/NAVISEED
+for ((i=0; i<60; i++)); do [[ -b "$dev" ]] && break; sleep 0.5; done
+[[ -b "$dev" ]] || { echo "NAVISEED not found" >&2; exit 1; }
+test ! -e /run/navi-guest
+MNT=$(mktemp -d /run/navi-seed.XXXXXX)
+mount -t iso9660 -o ro,nodev,nosuid,noexec "$dev" "$MNT"
+STAGE=$(mktemp -d /run/navi-guest.XXXXXX)
+for f in cert.pem ca.pem key.pem generation.txt; do
+  [[ -f "$MNT/$f" && ! -L "$MNT/$f" ]] || { echo "invalid seed file: $f" >&2; exit 1; }
+  install -o root -g naviworker -m 0640 -- "$MNT/$f" "$STAGE/$f"
+done
+[[ -f "$MNT/navi-vm" && ! -L "$MNT/navi-vm" ]] || { echo "invalid seed file: navi-vm" >&2; exit 1; }
+install -o root -g naviworker -m 0750 -- "$MNT/navi-vm" "$STAGE/navi-vm"
+chown root:naviworker -- "$STAGE"
+chmod 0750 -- "$STAGE"
+mv -T -- "$STAGE" /run/navi-guest
+STAGE=""

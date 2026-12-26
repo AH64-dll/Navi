@@ -1,0 +1,67 @@
+# Navi VM for T3 OS — Linux pilot
+
+This branch adds a T3 OS guest backend alongside the original Station workspace. It is an engineering pilot. The host UI, guest service and on-device model logins still need qualification on real hardware. No ISO, personal profile, account secrets or existing virtual disks are included.
+
+## First checks
+
+Use the prebuilt archive on x86-64 Linux with glibc 2.39 or newer, Python 3.11+, OpenSSL 3, KVM, the QEMU user session for libvirt, virsh, qemu-img, qemu-system-x86_64, virtio-vsock, xorriso and optionally Tk and virt-viewer. A source build uses `bash scripts/build-linux.sh` and `./target/dist/navid`. Run from the extracted directory.
+
+~~~sh
+sha256sum --quiet -c SHA256SUMS
+./bin/navid vm doctor
+./bin/navid vm providers
+./bin/navid vm dashboard
+~~~
+
+The dashboard is optional. It runs local checks, lists jobs, sends a browser test and offers an independent VM stop. Hosting requires access to /dev/kvm and /dev/vhost-vsock, a working qemu:///session, 12 GiB available and at least 64 GiB of free disk. Reserve extra physical storage for overlays, installation media and results. If checks fail, the launcher refuses VM creation. Do not weaken machine security controls to force a pass. No VM is started by installation.
+
+## Provision one test machine
+
+1. Review the [pinned T3 OS setup](https://github.com/pingdotgg/t3os/blob/64f8339fbc3339f6f07db2ece8818860bf2983a2/docs/setup-by-hand.md#try-it-in-a-virtual-machine) at 64f8339. Build the x86-64 installer ISO for a dedicated test identity with console access. Stop before any USB or physical disk steps. This unattended installer can erase disks. Never use actual block devices. Avoid copying subscriptions, personal passwords, cloud credentials and SSH private keys into the guest. Treat the installer as secret.
+2. Run `./bin/navid vm install --iso /absolute/path/to/t3os.iso --allow-network`. Navi creates a dedicated 64 GiB sparse disk, 4 vCPUs, 8 GiB of RAM and a transient Q35 KVM domain. During installation and configuration only, a private SPICE socket is under `~/.local/share/navi/t3/console.sock`. Use the UUID returned by the command with `virt-viewer --connect qemu:///session UUID`. The guest has outbound user-mode networking during these phases. This may include host and LAN access. Use a dedicated test machine and filtered network. Never enable this networking for untrusted work.
+3. Follow T3 OS installation progress. When instructed to remove installation media, shut the guest down cleanly. Wait for `./bin/navid vm status` to report no running domain. Run `./bin/navid vm configure --allow-network` to boot the disk with the Navi setup CD. Complete T3 OS first boot. In the **guest only**, inspect the setup files, then run the following commands.
+
+~~~sh
+sudo mkdir -p /mnt/navi
+sudo mount -o ro,nosuid,nodev,noexec /dev/disk/by-label/NAVISETUP /mnt/navi
+sudo bash /mnt/navi/setup.sh
+~~~
+
+4. Confirm a supported Chrome or Chromium binary is available to the dedicated user. The seed service is expected to run on the next boot with a different CD. Do not store model keys in this base image. Shut down cleanly. On the host, run `./bin/navid vm seal --confirm` only after checking the installation. Sealing checks qcow2 consistency and makes the base read-only. It cannot establish that the guest is trustworthy.
+5. Run `./bin/navid vm start` for an offline disposable overlay. After the guest boots, run `./bin/navid vm fixture`. The guest accepts one authenticated job per boot. The test renders a fixed page, checks the title, returns a screenshot and validates PNG structure on the host. This checks the artifact format, not the trustworthiness of guest claims. Review the saved screenshot. `./bin/navid vm list` shows job history without prompts.
+6. `./bin/navid vm stop` forcibly stops only the current matching UUID and name. Unsaved guest work is lost. After stopping, use `./bin/navid vm recover` to mark interrupted attempts and `./bin/navid vm reset --confirm` to discard the current overlay and per-boot credentials. The base disk, results and private local job database remain. Back up anything important before reset. Start again for another isolated job.
+
+## Model and event control
+
+The paid planner requires OpenCode CLI and an owner-only Go profile. In this Cloud workspace the dedicated profile is already configured. A new machine must use its own provider-managed credentials. There is no subscription in the release. The `providers` command reports presence and file permissions only. No account verification happens on startup.
+
+~~~sh
+printf '%s\n' '{"id":"probe-1","job":"demo","kind":"heartbeat","reason":"alive"}' | ./bin/navid vm event
+printf '%s\n' '{"id":"proposal-1","job":"demo","kind":"user_request","reason":"Suggest a first check"}' | ./bin/navid vm plan --confirm
+~~~
+
+Only the second example can use a paid turn. The planner uses the allowlisted opencode-go/deepseek-v4.1-flash model at max effort, tools denied and a fresh working directory. It returns a constrained suggestion. It has no permission to administer the host. Event IDs are consumed once. Duplicate reports cannot trigger more turns. Repeated identical failures for one job coalesce for five minutes. Planning reservations are capped at 20 per UTC day, including dry routing and failed requests. This is a request limit, not a billing guarantee. Progress and completion need no model. Events are local trusted inputs. Never expose the event CLI or its database to peers.
+
+Guest text work is disabled by default. It requires a separately authorized account inside a dedicated guest, a supported client executable for that guest user, and an explicit guest-local /etc/navi-worker.json profile with enable_text, provider and model. Never mount the host provider directory. Guest auth provisioning and network filtering are outside this pilot. The ACP driver requires an advertised model and rejects unsupported choices. Codex requests a read-only thread. Neither protocol guarantees that all provider-side behavior is sandboxed. Text results are checked for size and type only. Keep guest work offline until its data handling has been reviewed.
+
+## What remains to qualify
+
+- A physical KVM install, live vsock, initial boot, console access, guest service startup, overlay reset, long-running resource and power tests, and desktop responsiveness.
+- Guest provider logins and production billing reconciliation, streamed cancellation, multi-VM concurrency, automatic update monitoring, GPU inference sharing, private mail approval and the full multi-day isolation pilot.
+- Default networking is off. User-mode networking is an explicit opt-in and lacks destination-specific egress filtering. The distributed configuration is unsuitable for hostile workloads or sensitive accounts.
+- The prior Anu and Agent Connector functionality remains separate. The original limitations in the [merge verification](VERIFICATION.md) still apply to live Cloudflare tunnels and native Bubblewrap sessions.
+
+## Experimental resource control
+
+Use the fixed allocation for initial testing. On a separate test host with sufficient spare capacity, try `./bin/navid vm start --cpus 8 --extra-gib 4` and run `./bin/navid vm balance` in a second terminal. Stop the monitor with Ctrl+C. The guest continues running. The optional memory device requires virtio-mem support on both sides. The monitor samples every five seconds and requests at most 1 GiB per step after 30 healthy seconds of growth headroom. It retains a 4 GiB host reserve in the growth calculation, requests shrinkage under pressure and waits for outstanding requests. The reserve is a policy target. A busy guest may fail to release RAM. The monitor also requests lower CPU shares under pressure where supported. Its admission hint is advisory. CPU shares do not enforce a hard cap. No GPU passthrough is configured.
+
+## Test evidence
+
+The Cloud build passed 760 Rust tests across the workspace including ignored tests and 15 Python VM tests. Five generated domain definitions passed libvirt 11.0.0 schema validation. The browser test used a local socket pair with mutual TLS. ISO tests read back the generated seed and setup files. Guest provider tests used doubles. A live host planner test used the paid OpenCode Go DeepSeek V4.1 Flash profile. No test ran an actual KVM guest here.
+
+To repeat, build the dist binaries first. Provide Python 3.11+, pycdlib, Playwright, a sandbox-capable Chromium installation and OpenSSL. Use a non-root account.
+~~~sh
+cargo test --workspace --locked -- --include-ignored
+cd crates/navi-vm
+PYTHONPATH=python python3 -B -m unittest discover -s tests -v
+~~~

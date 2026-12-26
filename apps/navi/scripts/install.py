@@ -108,10 +108,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-start", action="store_true", help="Compatibility flag: installing never starts a workspace")
     parser.add_argument("--binary", type=Path, help="Install this prebuilt Linux navid instead of rebuilding with Cargo")
+    parser.add_argument("--vm", type=Path, help="Install matching navi-vm and control files")
     parser.add_argument("--companion", type=Path, help="Install a matching prebuilt anu-bot")
     parser.add_argument("--tunnel", type=Path, help="Install the matching cloudflared for temporary online relays")
     args = parser.parse_args()
-    for extra in (args.companion, args.tunnel):
+    for extra in (args.companion, args.tunnel, args.vm):
         if extra and not (extra.is_file() and os.access(extra, os.X_OK)):
             parser.error(f"Expected an executable file at {extra}")
     binary = DATA / "bin/navid"
@@ -121,17 +122,31 @@ def main():
         with tempfile.TemporaryDirectory(prefix="navi-install-build-") as temporary:
             target = Path(os.environ["CARGO_TARGET_DIR"]).absolute() if os.environ.get("CARGO_TARGET_DIR") else Path(temporary)
             subprocess.run(
-                ["cargo", "build", "--release", "--locked", "-p", "navid", "-p", "anu-bot", "--manifest-path",
+                ["cargo", "build", "--release", "--locked", "-p", "navid", "-p", "anu-bot", "-p", "navi-vm", "--manifest-path",
                  str(ROOT.parents[1] / "Cargo.toml"), "--target-dir", str(target)],
                 check=True,
             )
             install_executable(target / "release/navid", binary)
+            install_executable(target / "release/navi-vm", binary.with_name("navi-vm"))
             install_executable(target / "release/anu-bot", binary.with_name("anu-bot"))
     else:
         source = args.binary.resolve()
         if not source.is_file() or not os.access(source, os.X_OK):
             parser.error("--binary must point to an executable navid from your release")
         install_executable(source, binary)
+    if args.vm:
+        install_executable(args.vm.resolve(), binary.with_name("navi-vm"))
+    if args.vm or args.binary is None:
+        for script in (ROOT.parents[1] / "crates/navi-vm/python").glob("*.py"):
+            write(binary.parent / "navi-vm-python" / script.name, script.read_text())
+        for guest in (ROOT.parents[1] / "crates/navi-vm/guest").iterdir():
+            if guest.is_file():
+                write(binary.parent / "navi-vm-python/guest" / guest.name, guest.read_text())
+        dashboard=Path.home()/".local/bin/navi-vm-dashboard"
+        write(dashboard,"#!/bin/sh\nexec "+shlex.quote(str(binary))+" vm dashboard\n", True)
+        write(Path.home()/".local/share/applications/navi-vm.desktop",
+              "[Desktop Entry]\nType=Application\nName=Navi VM\n"
+              f"Exec={desktop_exec(dashboard)}\nTerminal=false\nCategories=Development;\n")
     if args.companion:
         install_executable(args.companion.resolve(), binary.with_name("anu-bot"))
     if args.tunnel:

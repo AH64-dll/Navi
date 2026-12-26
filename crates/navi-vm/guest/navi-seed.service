@@ -1,0 +1,7 @@
+[Unit]
+Description=Stage the Navi guest worker from the per-boot ISO
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/navi-seed
+TimeoutStartSec=60

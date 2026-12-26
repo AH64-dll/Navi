@@ -2109,6 +2109,7 @@ fn main() {
     let result = match args.get(1).map(String::as_str) {
         Some("serve") => serve(),
         Some("native") => native(),
+        Some("vm") => connect::vm(&args[2..]),
         Some("connect") => connect::open(&args[2..]),
         Some("skills") => connect::skills(&args[2..]),
         Some("runtime") => native_runtime::cli(&args[2..]),

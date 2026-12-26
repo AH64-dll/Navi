@@ -3,8 +3,12 @@
 set -eu
 cd "$(dirname "$0")/.."
 [ "$#" -eq 0 ] || [ "$1" = "--with-tunnel" ] || { echo "Usage: $0 [--with-tunnel]" >&2; exit 2; }
-cargo build --profile dist --locked -p navid -p anu-bot
+cargo build --profile dist --locked -p navid -p anu-bot -p navi-vm
 target="${CARGO_TARGET_DIR:-target}/dist"
+mkdir -p "$target/navi-vm-python"
+cp crates/navi-vm/python/*.py "$target/navi-vm-python/"
+mkdir -p "$target/navi-vm-python/guest"
+cp crates/navi-vm/guest/* "$target/navi-vm-python/guest/"
 if [ "${1:-}" = "--with-tunnel" ]; then
     [ "$(uname -sm)" = "Linux x86_64" ] || { echo "The pinned tunnel helper requires Linux x86_64" >&2; exit 1; }
     helper=$(mktemp "$target/.tunnel.XXXXXX")
