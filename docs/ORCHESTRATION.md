@@ -67,4 +67,4 @@ The two-process test with a synthetic executable passed. On the live host the fi
 
 ## Qualification still required
 
-The local tests exercise Fedora Mini boots, independent worker cancellation, Station restart, Pi with a synthetic model, local relay restarts and browser profiles. They do not establish production readiness. Open work includes real provider and billing reconciliation, sustained GPU contention, external relay connectivity, account-backed workflows, delegation beyond reviewed batches, hostile workload isolation and multi-day reliability. See T3OS.md for hardware and deployment limits.
+The local tests exercise Fedora Mini boots, independent worker cancellation, Station restart, Pi with a synthetic model, local relay restarts and browser profiles. They do not establish production readiness. Open work includes real provider and billing reconciliation, sustained GPU contention, connectivity across independent networks, account-backed workflows, delegation beyond reviewed batches, hostile workload isolation and multi-day reliability. See T3OS.md for hardware and deployment limits.

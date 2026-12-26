@@ -1,6 +1,6 @@
 # Verification of the merged Linux build
 
-**Result.** Two separate Navi profiles exchanged messages through a local relay and through a local HTTPS and secure WebSocket proxy. Both clients reconnected automatically after restarting the guest and after abruptly stopping and restarting the relay. The public Cloudflare tunnel could not be provisioned from the test environment, so a conversation across independent Internet connections remains unverified.
+**Result.** Two separate Navi profiles exchanged messages through a local relay and through a local HTTPS and secure WebSocket proxy. Both clients reconnected automatically after restarting the guest and after abruptly stopping and restarting the relay. Two synthetic profiles on the same Fedora machine also exchanged messages through a public Cloudflare Quick Tunnel. Independent Internet connections remain unverified.
 
 The binaries were rebuilt from the merged workspace using the locked dependency graph on Debian 13 x86-64, Rust 1.101.0 and Node 24.22.3. The Linux archive targets glibc 2.39 or newer and includes the source, an executable manifest in BUILD.json and per-file SHA-256 checksums. The original uploaded executable was excluded.
 
@@ -36,7 +36,8 @@ A separate Rust reader test received two synthetic chunks 20 ms apart. The media
 
 ## Limits and follow-up
 
-- The online browser flow and a separate tunnel diagnostic could not obtain a public URL. The network refused the connection to api.trycloudflare.com on port 443. No public server was left running. An offline helper test covers process management only.
+- The December 26 public check used Blood Browser at widths 1280 and 390, a source build and system cloudflared 2026.10.3. The relay rejected an unauthenticated WebSocket upgrade with HTTP 401. Two disposable profiles paired, reviewed a draft, exchanged a synthetic message and reply, paused, resumed and revoked. The only model request went to a local fixture.
+- Earlier attempts encountered DNS failures immediately after registration and one failure to come online after pairing. The online test waits for DNS and checks the WebSocket route before using the invite. A passing run does not establish service availability or qualify the packaged helper version.
 - A live two-network acceptance check needs two machines on different networks. Follow [the invitation steps](../README.md#connect-two-bots), send a harmless message in each direction, restart the guest while the host remains running, verify reconnection and revoke. The optional online test below uses two profiles on one machine and requires a network that allows the Quick Tunnel service.
 - No live model subscriptions, private browser accounts, Telegram or WhatsApp accounts were connected. Microphone, interactive GTK desktop operation, a full native Firefox sandbox and other operating systems were outside the successful run. Use [Station's qualification guide](../scripts/qa-navi/README.md) for the native checks.
 - The relay provides transport encryption online. Relay operators can read the contents. See [relay operation](RELAY.md) before exchanging private information.

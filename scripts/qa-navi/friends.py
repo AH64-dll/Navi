@@ -4,19 +4,23 @@ Requires Python Playwright and Blood Browser. The default run stays on loopback.
 --online explicitly opts into Cloudflare Quick Tunnel using synthetic data.
 """
 import argparse
+import base64
+import http.client
 import contextlib
 import http.server
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import socket
 import signal
 import subprocess
 import tempfile
 import threading
 import time
 import urllib.request
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import sync_playwright, expect, TimeoutError as PlaywrightTimeout
 
 requests = []
 
@@ -69,6 +73,35 @@ def profile(binary, folder, endpoint):
                 child.wait()
 
 
+def wait_for_public_relay(page):
+    # A registered tunnel can precede DNS publication. Avoid caching a negative
+    # answer immediately and never retry a one-use token exchange.
+    match = re.search(r"https://([a-z0-9-]+\.trycloudflare\.com)\b", page.locator("body").inner_text())
+    if not match:
+        raise RuntimeError("Guest preview did not identify a temporary relay")
+    deadline = time.monotonic() + 90
+    time.sleep(35)
+    while True:
+        try:
+            socket.getaddrinfo(match[1], 443, type=socket.SOCK_STREAM)
+            break
+        except socket.gaierror:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Temporary relay DNS did not resolve before pairing") from None
+            time.sleep(5)
+
+    # Verify the public WebSocket route reaches the hub before spending the invite.
+    with contextlib.closing(http.client.HTTPSConnection(match[1], timeout=10)) as conn:
+        conn.request("GET", "/ws", headers={
+            "Connection": "Upgrade", "Upgrade": "websocket",
+            "Sec-WebSocket-Version": "13",
+            "Sec-WebSocket-Key": base64.b64encode(os.urandom(16)).decode(),
+        })
+        response = conn.getresponse()
+        if response.status != 401 or response.read(128) != b"missing bearer token":
+            raise RuntimeError(f"Unexpected public relay authentication response ({response.status})")
+
+
 def run(binary, online):
     with contextlib.ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
@@ -110,9 +143,16 @@ def run(binary, online):
         b.locator(".chat-composer textarea").press("Enter")
         b.get_by_role("checkbox").first.check()
         b.get_by_placeholder("How you want their name shown").fill("Alex")
+        if online:
+            wait_for_public_relay(b)
         b.get_by_role("button", name="Connect Friend").click()
-        for page in pages:
-            expect(page.get_by_text("online", exact=True)).to_be_visible(timeout=25000)
+        for page in (b, a):
+            try:
+                page.get_by_text("online", exact=True).wait_for(timeout=25000)
+            except PlaywrightTimeout:
+                # Playwright assertion dumps can contain a one-use invite code.
+                side = "guest" if page is b else "host"
+                raise RuntimeError(f"Relay {side} did not come online") from None
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), "overflow"
         assert not requests, "Pairing must never invoke a model"
         a.get_by_role("button", name="Chat", exact=True).click()

@@ -6,7 +6,7 @@
 
 Temporary host access lasts for the Connect process. Opening a new tab or restarting the guest can reuse the guest session while the host is running. Closing the tab does not stop the host. Revoke the connection to stop hosting, or stop the process with Ctrl+C when launched from the terminal.
 
-Quick Tunnels depend on Cloudflare availability and network policy. There is no uptime guarantee. If creation fails, check that cloudflared is executable beside anu-bot. Check the network policy for Cloudflare Tunnel. Creating a code never silently switches to a different connection mode. This build's public test was refused at api.trycloudflare.com. The same protocol passed a controlled HTTPS/WSS test.
+Quick Tunnels depend on Cloudflare availability and network policy. There is no uptime guarantee. If creation fails, check that cloudflared is executable beside anu-bot. Check the network policy for Cloudflare Tunnel. Creating a code never silently switches to a different connection mode. The public test passed with two synthetic profiles on one machine. Newly registered tunnel names sometimes failed to resolve immediately. If the guest cannot reach the relay, allow time for DNS publication before accepting the invitation. If it was already accepted, keep both profiles open while they reconnect.
 
 ## Stable relay for a group administrator
 
