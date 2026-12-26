@@ -158,6 +158,52 @@ class Workspace(unittest.TestCase):
         ):
             self.assertFalse(ws.setup(True)["ready"])
 
+    def test_fedora_dnf_setup_requests_expected_packages(self):
+        tools = {"pkexec": "/usr/bin/pkexec", "dnf": "/usr/bin/dnf"}
+
+        def fake_prog(*names):
+            for name in names:
+                if name in tools:
+                    return tools[name]
+            return None
+
+        called = []
+
+        def fake_run(argv, **kwargs):
+            called.append(argv)
+            tools.update({"Xephyr": "/usr/bin/Xephyr", "firefox": "/usr/bin/firefox"})
+            return mock.Mock(returncode=0)
+
+        with (
+            mock.patch.object(ws, "prog", side_effect=fake_prog),
+            mock.patch.object(
+                ws,
+                "probe",
+                side_effect=[
+                    {"installed": False, "ready": False, "reason": "missing"},
+                    {"installed": True, "ready": True, "reason": "ok"},
+                ],
+            ),
+            mock.patch.object(ws.subprocess, "run", side_effect=fake_run),
+        ):
+            result = ws.setup(True, browser=True)
+        self.assertTrue(result["ready"])
+        self.assertEqual(
+            called,
+            [
+                [
+                    "/usr/bin/pkexec",
+                    "/usr/bin/dnf",
+                    "install",
+                    "-y",
+                    "--setopt=install_weak_deps=False",
+                    "bubblewrap",
+                    "xorg-x11-server-Xephyr",
+                    "firefox",
+                ]
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

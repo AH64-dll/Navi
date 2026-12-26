@@ -152,6 +152,8 @@ def show(invoke):
             ("sync-pending", "Sync Station"),
             ("inbox", "Inbox"),
             ("usage", "Planner usage"),
+            ("runtimes", "Runtimes"),
+            ("telemetry", "Telemetry"),
             ("providers", "Providers"),
             ("pause", "Pause new work"),
             ("resume", "Resume"),

@@ -8,7 +8,15 @@ import time
 
 TEXT = "Navi test result"
 HANG = os.environ.get("HANG", "").strip()
+STREAM_WAIT = os.environ.get("STREAM_WAIT", "").strip()
+CANCEL_LOG = os.environ.get("CANCEL_LOG", "").strip()
 counts = {"thread": 0, "turn": 0, "session": 0}
+
+
+def log_cancel(method, params):
+    if CANCEL_LOG:
+        with open(CANCEL_LOG, "a") as f:
+            f.write(json.dumps({"method": method, "params": params}) + "\n")
 
 
 def out(obj):
@@ -24,6 +32,8 @@ def reply(rid, result):
 def notify(method, params):
     out({"jsonrpc": "2.0", "method": method, "params": params})
 
+
+pending = {}
 
 for line in sys.stdin:
     try:
@@ -71,7 +81,6 @@ for line in sys.stdin:
         counts["turn"] += 1
         turn_id = "turn-%d" % counts["turn"]
         thread_id = params.get("threadId", "thread-%d" % max(counts["thread"], 1))
-        item = {"type": "agentMessage", "id": turn_id + "-msg", "text": TEXT}
         reply(
             rid,
             {
@@ -83,6 +92,14 @@ for line in sys.stdin:
                 }
             },
         )
+        if STREAM_WAIT:
+            notify(
+                "item/agentMessage/delta",
+                {"threadId": thread_id, "turnId": turn_id, "delta": "part-1 "},
+            )
+            pending["codex"] = (thread_id, turn_id)
+            continue
+        item = {"type": "agentMessage", "id": turn_id + "-msg", "text": TEXT}
         notify(
             "item/completed", {"threadId": thread_id, "turnId": turn_id, "item": item}
         )
@@ -98,6 +115,23 @@ for line in sys.stdin:
                 },
             },
         )
+    elif method == "turn/interrupt":
+        log_cancel(method, params)
+        thread_id = params.get("threadId", "thread-1")
+        turn_id = params.get("turnId", "turn-1")
+        notify(
+            "turn/completed",
+            {
+                "threadId": thread_id,
+                "turn": {
+                    "id": turn_id,
+                    "status": "interrupted",
+                    "items": [],
+                    "error": None,
+                },
+            },
+        )
+        reply(rid, {})
     elif method == "session/new":
         counts["session"] += 1
         sid = "session-%d" % counts["session"]
@@ -117,6 +151,19 @@ for line in sys.stdin:
         reply(rid, {})
     elif method == "session/prompt":
         sid = params.get("sessionId", "session-1")
+        if STREAM_WAIT:
+            notify(
+                "session/update",
+                {
+                    "sessionId": sid,
+                    "update": {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": "part-1 "},
+                    },
+                },
+            )
+            pending["acp"] = (rid, sid)
+            continue
         notify(
             "session/update",
             {
@@ -128,6 +175,11 @@ for line in sys.stdin:
             },
         )
         reply(rid, {"stopReason": "end_turn"})
+    elif method == "session/cancel":
+        log_cancel(method, params)
+        if "acp" in pending:
+            prompt_rid, _ = pending.pop("acp")
+            reply(prompt_rid, {"stopReason": "cancelled"})
     elif rid is not None:
         out(
             {

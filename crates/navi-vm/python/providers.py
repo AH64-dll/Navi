@@ -7,12 +7,23 @@ import tempfile
 
 
 class RPC:
-    def __init__(self, proc):
+    def __init__(self, proc, on_chunk=None):
         self.proc = proc
+        self.on_chunk = on_chunk
         self._id = 0
-        self.session = self.turn = None
+        self.session = self.thread = self.turn = None
         self.done = False
+        self._streamed_deltas = False
         self.text = ""
+
+    def _append(self, chunk):
+        if not chunk:
+            return
+        self.text += chunk
+        if len(self.text.encode()) > 65536:
+            raise ValueError("text too long")
+        if self.on_chunk:
+            self.on_chunk(chunk)
 
     async def call(self, method, params=None):
         self._id += 1
@@ -61,15 +72,24 @@ class RPC:
             if update.get("sessionUpdate") == "agent_message_chunk":
                 content = update.get("content") or {}
                 if content.get("type") == "text":
-                    self.text += content.get("text", "")
+                    self._append(content.get("text", ""))
+        elif (
+            method == "item/agentMessage/delta"
+            and self.turn
+            and params.get("turnId") == self.turn
+        ):
+            delta = params.get("delta") or ""
+            if delta:
+                self._streamed_deltas = True
+                self._append(delta)
         elif (
             method == "item/completed"
             and self.turn
             and params.get("turnId") == self.turn
         ):
             item = params.get("item") or {}
-            if item.get("type") == "agentMessage":
-                self.text += item.get("text", "")
+            if item.get("type") == "agentMessage" and not self._streamed_deltas:
+                self._append(item.get("text", ""))
         elif (
             method == "turn/completed"
             and self.turn
@@ -90,7 +110,10 @@ class RPC:
     async def finished(self, turn):
         self.turn = turn
         while not self.done:
-            await self.handle(json.loads(await self.proc.stdout.readline()))
+            line = await self.proc.stdout.readline()
+            if not line:
+                raise EOFError("connection closed")
+            await self.handle(json.loads(line))
 
 
 async def acp(rpc, model, prompt, cwd):
@@ -169,6 +192,7 @@ async def codex(rpc, model, prompt, cwd):
     if thread.get("model") != model:
         raise ValueError("unexpected model")
     thread_id = thread["thread"]["id"]
+    rpc.thread = thread_id
     turn = await rpc.call(
         "turn/start",
         {
@@ -177,10 +201,39 @@ async def codex(rpc, model, prompt, cwd):
         },
     )
     turn_id = turn["turn"]["id"]
+    rpc.turn = turn_id
     return await rpc.finished(turn_id)
 
 
-async def run(provider, model, prompt, cwd, timeout=90, *, test_cmd=None):
+async def cancel(rpc, provider):
+    """Send a protocol-level cancellation notice when a session or turn is active."""
+    try:
+        if provider == "opencode" and rpc.session:
+            await rpc.notify("session/cancel", {"sessionId": rpc.session})
+            return True
+        if provider == "codex" and rpc.thread and rpc.turn:
+            await rpc.notify(
+                "turn/interrupt",
+                {"threadId": rpc.thread, "turnId": rpc.turn},
+            )
+            return True
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        return False
+    return False
+
+
+async def run(
+    provider,
+    model,
+    prompt,
+    cwd,
+    timeout=90,
+    *,
+    test_cmd=None,
+    on_chunk=None,
+    cancel_event=None,
+    cancel_grace=1.0,
+):
     method, command = {
         "codex": (codex, ["codex", "app-server"]),
         "opencode": (acp, ["opencode", "acp"]),
@@ -196,13 +249,42 @@ async def run(provider, model, prompt, cwd, timeout=90, *, test_cmd=None):
         start_new_session=True,
         limit=262144,
     )
-    rpc = RPC(proc)
+    rpc = RPC(proc, on_chunk=on_chunk)
+    turn_task = asyncio.create_task(method(rpc, model, prompt, cwd))
+    cancel_task = (
+        asyncio.create_task(cancel_event.wait()) if cancel_event is not None else None
+    )
     try:
-        await asyncio.wait_for(method(rpc, model, prompt, cwd), timeout)
+        wait_set = {turn_task} | ({cancel_task} if cancel_task is not None else set())
+        done, _ = await asyncio.wait(
+            wait_set, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+        )
+        if turn_task in done:
+            turn_task.result()
+        else:
+            cancelled = cancel_task is not None and cancel_task in done
+            sent = await cancel(rpc, provider)
+            if sent and cancel_grace > 0:
+                await asyncio.wait({turn_task}, timeout=cancel_grace)
+            if not turn_task.done():
+                turn_task.cancel()
+                try:
+                    await turn_task
+                except BaseException:
+                    pass
+            elif not turn_task.cancelled():
+                turn_task.exception()
+            if cancelled:
+                raise asyncio.CancelledError("provider stream cancelled")
+            raise TimeoutError("provider timeout")
         if not rpc.text.strip():
             raise ValueError("empty reply")
         return rpc.text
     finally:
+        if cancel_task is not None and not cancel_task.done():
+            cancel_task.cancel()
+        if not turn_task.done():
+            turn_task.cancel()
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:

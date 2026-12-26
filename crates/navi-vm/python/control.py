@@ -18,7 +18,7 @@ import mini
 import station
 import runtime_watch
 from machine import Machine
-from monitor import sample, usable
+from monitor import sample, telemetry, usable
 from preflight import probe
 
 
@@ -112,6 +112,7 @@ def commands(args, *, expected_boot=None):
         "command",
         choices=[
             "doctor",
+            "telemetry",
             "runtimes",
             "local",
             "recover-local",
@@ -204,7 +205,12 @@ def commands(args, *, expected_boot=None):
             return local_gpu.recover(ROOT, opts.task)
         if not opts.model:
             parser.error("local requires --model FILE")
-        return local_gpu.run(ROOT, opts.task, opts.model.resolve(strict=True))
+        return local_gpu.run(
+            ROOT,
+            opts.task,
+            opts.model.resolve(strict=True),
+            observe=lambda payload: rust("observe", ROOT, data=[payload])[0],
+        )
     if opts.slot and opts.command not in ("mini", "stop-mini", "recover-mini"):
         parser.error("--slot requires mini, stop-mini or recover-mini")
     if opts.project_id is not None and (
@@ -232,11 +238,13 @@ def commands(args, *, expected_boot=None):
     if not 1 <= opts.count <= 200:
         parser.error("count must be 1..200")
     c = opts.command
+    if c == "telemetry":
+        return telemetry()
     if c == "runtimes":
         with Machine(ROOT).lock():
             return runtime_watch.check(ROOT, BIN, opts.confirm)
     if c == "reconcile":
-        return meter.reconcile(ROOT, read_event())
+        return meter.reconcile(ROOT, read_event(64 * 1024))
     if c == "providers":
         from profile_status import profile_status
 
@@ -392,7 +400,11 @@ def commands(args, *, expected_boot=None):
             if vm.status():
                 raise RuntimeError("Stop guest first")
             receipt = rust("recover", session)
-            assignments.reconcile(ROOT, session)
+            reconciled = assignments.reconcile(ROOT, session)
+            if reconciled:
+                notification = station.notify(ROOT, reconciled)
+                if notification:
+                    receipt["station"] = notification
             return receipt
         if c == "reset":
             if not opts.confirm or vm.status():

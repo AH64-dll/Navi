@@ -43,17 +43,19 @@ This backend expects the Navi llama.cpp b11540 installation under ~/.local/share
 
 Use `navid vm runtimes` to check local executable metadata. After reviewing the installation, `navid vm runtimes --confirm` accepts a new baseline. Doctor also reports later changes in path, size, modification time or inode. This does not query upstream releases or validate signatures.
 
-Pipe one planner-only UTC day of provider totals to `navid vm reconcile`. Use the same cost unit as the provider's step records. Example synthetic input follows.
+Use `navid vm telemetry` (or Telemetry in the dashboard) for a read-only snapshot of host memory, 10-second Linux PSI averages, power supply / battery sensors and NVIDIA GPU memory, power, utilization and temperature.
+
+Pipe one planner-only UTC day of provider totals — or a JSON array of 1 to 366 unique UTC daily objects — to `navid vm reconcile`. Use the same cost unit as the provider's step records. Example synthetic input follows.
 
 ```json
 {"date":"2026-12-25","requests":2,"tokens":30,"cost":"0.30"}
 ```
 
-The report subtracts local totals from provider totals. Missing costs, unknown usage, pending attempts and reservation discrepancies produce an incomplete result. Cost is recorded only when supplied as a numeric step cost. No statement is saved. Matching aggregates cannot verify individual charges or subscription deductions.
+The report subtracts local totals from provider totals (per day and summed across multi-day arrays). Missing costs, unknown usage, pending attempts and reservation discrepancies produce an incomplete result. Cost is recorded only when supplied as a numeric step cost. No statement is saved. Matching aggregates cannot verify individual charges or subscription deductions.
 
 ## Live checks on Fedora
 
-A local Qwen 3.5 4B Q4_K_M completion used the NVIDIA RTX 4050 through Vulkan. Pausing during a separate run stopped generation and left the job for review. A two-job batch on internal storage completed local text and Mini Python, returning Paris and 56 for the synthetic prompts. On the external volume the text and Mini assignments completed before a USB reset during the next T3 boot. The disposable guest was stopped and the failed overlay retained. The earlier five successful browser boots do not establish reliability of the external drive.
+A local Qwen 3.5 4B Q4_K_M completion used the NVIDIA RTX 4050 through Vulkan. Pausing during a separate run stopped generation and left the job for review. A two-job batch on internal storage completed local text and Mini Python, returning Paris and 56 for the synthetic prompts. Local GPU failures and recovered Mini, T3 and local jobs notify Station when linked to a project and record an inbox notice. Protocol-level streamed cancellation (`session/cancel` for OpenCode ACP and `turn/interrupt` for Codex app-server) passed against synthetic agent doubles. On the external volume the text and Mini assignments completed before a USB reset during the next T3 boot, and a later USB disconnect occurred while idle; the disposable guest was stopped and the failed overlay retained. The earlier five successful browser boots do not establish reliability of the external drive.
 
 ## Checking GPU contention
 
@@ -63,8 +65,8 @@ From crates/navi-vm, run the following with a trusted model. The check creates t
 PYTHONPATH=python python3 -B tests/gpu_contention.py --model /absolute/path/to/trusted.gguf --confirm
 ```
 
-The two-process test with a synthetic executable passed. On the live host the first job completed while the other process observed the busy lock. The second job then lacked video memory for admission. Sequential completion under competing GPU load remains unverified.
+The two-process test passed both with a synthetic executable and on the live host (RTX 4050 with Qwen 3.5 4B Q4_K_M, observing 46 busy-lock checks while the first job ran and then completing the second profile's job sequentially with no duplicate execution). Earlier under tight VRAM, the second job was refused cleanly and left queued.
 
 ## Qualification still required
 
-The local tests exercise Fedora Mini boots, independent worker cancellation, Station restart, Pi with a synthetic model, local relay restarts and browser profiles. They do not establish production readiness. Open work includes real provider and billing reconciliation, sustained GPU contention, connectivity across independent networks, account-backed workflows, delegation beyond reviewed batches, hostile workload isolation and multi-day reliability. See T3OS.md for hardware and deployment limits.
+The local tests exercise Fedora Mini boots, independent worker cancellation, Station restart, Pi with a synthetic model, local relay restarts, native Bubblewrap Firefox sandboxing, live sequential two-profile GPU contention and Blood Browser profiles. They do not establish production readiness. Open work includes real provider and billing reconciliation, sustained multi-workload GPU contention, connectivity across independent networks, account-backed workflows, delegation beyond reviewed batches, hostile workload isolation and multi-day reliability on stable storage. See T3OS.md for hardware and deployment limits.

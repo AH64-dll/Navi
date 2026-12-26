@@ -47,3 +47,31 @@ class Reconciliation(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 meter.reconcile(self.root, self.statement | bad)
+
+    def test_multi_day_statement(self):
+        meter.finish(self.root, meter.begin(self.root), {"total": 20}, True, 0.2)
+        with patch("meter.time.time", return_value=2 * 86400):
+            db = sqlite3.connect(self.root / "events.sqlite")
+            try:
+                db.execute("INSERT INTO planner_events VALUES(2,1)")
+                db.commit()
+            finally:
+                db.close()
+            meter.finish(self.root, meter.begin(self.root), {"total": 15}, True, 0.05)
+        day2 = dict(date="1970-01-03", requests=1, tokens=15, cost="0.05")
+        matched = meter.reconcile(self.root, [self.statement, day2])
+        self.assertEqual(matched["status"], "match")
+        self.assertEqual(matched["day_count"], 2)
+        self.assertEqual(matched["local"]["known_tokens"], 45)
+        self.assertEqual(matched["provider_minus_local"]["cost"], "0.00")
+
+        mismatch = meter.reconcile(
+            self.root, [self.statement, dict(day2, cost="0.08")]
+        )
+        self.assertEqual(mismatch["status"], "mismatch")
+        self.assertEqual(mismatch["provider_minus_local"]["cost"], "0.03")
+
+        with self.assertRaises(ValueError):
+            meter.reconcile(self.root, [])
+        with self.assertRaises(ValueError):
+            meter.reconcile(self.root, [self.statement, self.statement])

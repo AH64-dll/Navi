@@ -85,7 +85,7 @@ def report(root: Path, day=None):
     }
 
 
-def reconcile(root, statement):
+def _reconcile_day(root, statement):
     """Compare a single planner-only UTC day without writing statement data."""
     if not isinstance(statement, dict) or set(statement) != {
         "date",
@@ -147,3 +147,51 @@ def reconcile(root, statement):
         provider_minus_local=delta,
         status="incomplete" if incomplete else "match" if matches else "mismatch",
     )
+
+
+def reconcile(root, statement):
+    """Compare one planner-only UTC day or a list of unique UTC days without writing statement data."""
+    if isinstance(statement, dict):
+        return _reconcile_day(root, statement)
+    if not isinstance(statement, list) or not 1 <= len(statement) <= 366:
+        raise ValueError("Expected a daily statement object or 1..366 daily records")
+    days = [_reconcile_day(root, item) for item in statement]
+    dates = [row["date"] for row in days]
+    if len(set(dates)) != len(dates):
+        raise ValueError("Duplicate date in statement")
+    local_keys = (
+        "attempts",
+        "successful",
+        "unresolved",
+        "known_tokens",
+        "unknown_usage",
+        "reservations",
+    )
+    local_totals = {
+        key: sum(row["local"][key] for row in days) for key in local_keys
+    }
+    statuses = {row["status"] for row in days}
+    overall = (
+        "incomplete"
+        if "incomplete" in statuses
+        else "mismatch"
+        if "mismatch" in statuses
+        else "match"
+    )
+    return {
+        "days": days,
+        "day_count": len(days),
+        "local": local_totals,
+        "missing_costs": sum(row["missing_costs"] for row in days),
+        "provider_minus_local": {
+            "requests": sum(row["provider_minus_local"]["requests"] for row in days),
+            "tokens": sum(row["provider_minus_local"]["tokens"] for row in days),
+            "cost": str(
+                sum(
+                    (Decimal(row["provider_minus_local"]["cost"]) for row in days),
+                    Decimal(0),
+                )
+            ),
+        },
+        "status": overall,
+    }

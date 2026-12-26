@@ -1,12 +1,17 @@
 """Install exact supplied release binary under a fresh HOME, without starting services or using a real account."""
 import argparse, hashlib,json,os,shutil,subprocess as sp,sys,tempfile
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('source',type=Path);p.add_argument('navid',type=Path);a=p.parse_args();exe=a.navid.resolve(strict=True);src=a.source.resolve(strict=True);installer=src/'apps/navi/scripts/install.py'
+p=argparse.ArgumentParser();p.add_argument('source',type=Path);p.add_argument('navid',type=Path);p.add_argument('--full',action='store_true');a=p.parse_args();exe=a.navid.resolve(strict=True);src=a.source.resolve(strict=True);installer=src/'apps/navi/scripts/install.py'
 digest=lambda path:hashlib.file_digest(path.open('rb'),'sha256').hexdigest()
 with tempfile.TemporaryDirectory(prefix='navi-distribution-qa-') as td:
  d=Path(td);home=d/'clean personal profile';home.mkdir(mode=0o700);env={'HOME':str(home),'PATH':os.path.dirname(shutil.which('tmux') or '/usr/bin/tmux')+':/usr/bin:/bin','LANG':'C.UTF-8'}
+ extra=[]
+ if a.full:
+  for flag,name in (('--companion','anu-bot'),('--vm','navi-vm'),('--tunnel','cloudflared')):
+   cand=exe.with_name(name)
+   if cand.is_file() and os.access(cand,os.X_OK):extra.extend([flag,str(cand)])
  script="""import sys,runpy
-target,bin=sys.argv[1:3];sys.argv=[target,'--no-start','--binary',bin];calls=[]
+target,bin,*extra=sys.argv[1:];sys.argv=[target,'--no-start','--binary',bin,*extra];calls=[]
 def hook(e,a):
  if e.startswith(('socket.','urllib.','http.client.')) or e in {'subprocess.Popen','os.exec','os.posix_spawn','os.system','os.fork'}:
   calls.append(e)
@@ -14,7 +19,17 @@ def hook(e,a):
 sys.addaudithook(hook)
 runpy.run_path(target,run_name='__main__')
 assert not calls"""
- cp=sp.run([sys.executable,'-I','-B','-c',script,str(installer),str(exe)],capture_output=True,cwd=d,env=env,text=True,timeout=30);assert cp.returncode==0,cp.stderr
+ cp=sp.run([sys.executable,'-I','-B','-c',script,str(installer),str(exe),*extra],capture_output=True,cwd=d,env=env,text=True,timeout=30);assert cp.returncode==0,cp.stderr
+ if a.full:
+  marker=home/'.local/share/navi/upgrade-keep.txt';marker.write_text('keep')
+  cp2=sp.run([sys.executable,'-I','-B','-c',script,str(installer),str(exe),*extra],capture_output=True,cwd=d,env=env,text=True,timeout=30);assert cp2.returncode==0,cp2.stderr
+  assert marker.read_text()=='keep'
+  if '--vm' in extra:
+   assert (home/'.local/share/navi/bin/navi-vm-python/control.py').is_file()
+   assert os.access(home/'.local/share/navi/bin/navi-vm-python/guest/setup.sh',os.X_OK)
+   assert os.access(home/'.local/share/navi/bin/navi-vm-python/guest/navi-seed',os.X_OK)
+  if '--companion' in extra:
+   assert (home/'.local/bin/navi-connect').is_file()
  cli=home/'.local/bin/navid';assert cli.resolve()==home/'.local/share/navi/bin/navid' and digest(cli)==digest(exe)
  version=sp.run([str(cli),'--version'],env=env,cwd=d,timeout=5,capture_output=True,text=True);assert version.returncode==0 and version.stdout.startswith('navid ')
  units=home/'.config/systemd/user';st=(units/'navi-station.service').read_text();tm=(units/'navi-terminals.service').read_text()

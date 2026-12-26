@@ -198,15 +198,26 @@ def setup(yes, browser=False):
         or (prog("Xephyr") and prog("firefox", "firefox-esr"))
     ):
         return result
-    auth, apt, pacman = prog("pkexec"), prog("apt-get"), prog("pacman")
-    if not auth or not (apt or pacman):
+    auth, apt, dnf, pacman = (
+        prog("pkexec"),
+        prog("apt-get"),
+        prog("dnf"),
+        prog("pacman"),
+    )
+    if not auth or not (apt or dnf or pacman):
         raise RuntimeError(
             "Install the distribution's signed bubblewrap package; no download started."
         )
     packages = [] if result["installed"] else ["bubblewrap"]
     if browser:
         if not prog("Xephyr"):
-            packages.append("xserver-xephyr" if apt else "xorg-server-xephyr")
+            packages.append(
+                "xserver-xephyr"
+                if apt
+                else "xorg-x11-server-Xephyr"
+                if dnf
+                else "xorg-server-xephyr"
+            )
         if not prog("firefox", "firefox-esr"):
             if (
                 apt
@@ -220,6 +231,8 @@ def setup(yes, browser=False):
     args = (
         [apt, "install", "-y", "--no-install-recommends", *packages]
         if apt
+        else [dnf, "install", "-y", "--setopt=install_weak_deps=False", *packages]
+        if dnf
         else [pacman, "-S", "--needed", "--noconfirm", *packages]
     )
     env = dict(CLEAN)

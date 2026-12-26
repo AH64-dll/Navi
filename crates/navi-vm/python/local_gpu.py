@@ -4,12 +4,15 @@ import fcntl
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
+import sys
 import time
 import uuid
 from contextlib import contextmanager
 
 import assignments
+import events
 import gate
 import monitor
 import station
@@ -110,6 +113,7 @@ def complete(root, model, gpu, prompt, lock):
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             pass_fds=(file.fileno(), lock.fileno()),
+            start_new_session=True,
             env=env,
         ) as proc:
             deadline = time.monotonic() + 120
@@ -125,7 +129,10 @@ def complete(root, model, gpu, prompt, lock):
                         continue
             finally:
                 if proc.poll() is None:
-                    proc.kill()
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        proc.kill()
                     proc.wait()
             if proc.returncode or not data.strip() or len(data) > 65536:
                 raise RuntimeError(
@@ -134,7 +141,7 @@ def complete(root, model, gpu, prompt, lock):
             return data.decode("utf-8")
 
 
-def run(root, task, model):
+def run(root, task, model, observe=None):
     with exclusive() as lock:
         gate.check_allowed(root, "local")
         row = assignments.recent(root, 1, task)
@@ -150,6 +157,7 @@ def run(root, task, model):
         session.mkdir(mode=0o700)
         (session / "local").write_text(task)
         _, prompt = assignments.claim(root, task, session.name)
+        started = time.monotonic()
         try:
             text = complete(root, model, gpu, prompt, lock)
             artifact = session / "completion.txt"
@@ -159,15 +167,49 @@ def run(root, task, model):
                 os.fsync(out.fileno())
         except BaseException:
             assignments.finish(root, task, "review")
+            try:
+                notification = station.notify(root, task)
+                if notification and notification.get("pending"):
+                    print(notification["retry"], file=sys.stderr)
+            except (RuntimeError, ValueError, OSError):
+                pass
+            if observe is not None:
+                try:
+                    observe(
+                        events.record(
+                            task,
+                            1,
+                            "unknown_failure",
+                            "local GPU job failed, inspect locally",
+                        )
+                    )
+                except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+                    print(
+                        "Local GPU job failed and its notice could not be recorded",
+                        file=sys.stderr,
+                    )
             raise
         result = assignments.finish(root, task, "completed")
-    return dict(
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+    reply = dict(
         assignment=result,
         backend="host-llama.cpp",
         device=gpu,
         artifact=str(artifact),
+        elapsed_ms=elapsed_ms,
         station=station.notify(root, task),
     )
+    if observe is not None:
+        try:
+            reply["notice"] = observe(
+                events.record(task, 1, "verified_done", "local completion available")
+            )
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+            reply["notice"] = {
+                "action": "unavailable",
+                "message": "Job completed. Check saved evidence before retrying.",
+            }
+    return reply
 
 
 def recover(root, task):
@@ -179,4 +221,8 @@ def recover(root, task):
             raise ValueError("No interrupted local job")
         if (root / row["generation"] / "local").read_text() != task:
             raise ValueError("Not a local GPU job")
-        return assignments.finish(root, task, "review")
+        result = assignments.finish(root, task, "review")
+    notification = station.notify(root, task)
+    if notification:
+        result["station"] = notification
+    return result

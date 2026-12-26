@@ -115,3 +115,47 @@ class Local(unittest.TestCase):
             self.assertIn("navi-vm", check()["changed"])
         runtime_watch.check(self.root, binary, True)
         self.assertEqual(check()["changed"], [])
+
+    @patch("local_gpu.device", return_value="Vulkan1")
+    def test_local_run_records_notice_and_notifies_station_on_failure(self, _):
+        seen = []
+        notified = []
+
+        def fake_notify(root, task):
+            notified.append(task)
+            return {"pending": True, "retry": "navid vm sync --task " + task}
+
+        with (
+            patch("local_gpu.complete", side_effect=RuntimeError("boom")),
+            patch("local_gpu.station.notify", side_effect=fake_notify),
+            self.assertRaisesRegex(RuntimeError, "boom"),
+        ):
+            local_gpu.run(self.root, self.task, self.model, observe=seen.append)
+        self.assertEqual(self.state(), "review")
+        self.assertEqual(notified, [self.task])
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]["kind"], "unknown_failure")
+
+        second = assignments.enqueue(self.root, "text", "Synthetic ok")["id"]
+        seen.clear()
+        notified.clear()
+        with (
+            patch("local_gpu.complete", return_value="Paris"),
+            patch("local_gpu.station.notify", side_effect=fake_notify),
+        ):
+            receipt = local_gpu.run(
+                self.root, second, self.model, observe=lambda ev: {"action": ev["kind"]}
+            )
+        self.assertEqual(receipt["assignment"]["state"], "completed")
+        self.assertEqual(receipt["notice"], {"action": "verified_done"})
+        self.assertEqual(notified, [second])
+        self.assertGreaterEqual(receipt["elapsed_ms"], 0)
+
+    def test_telemetry_snapshot(self):
+        import monitor
+
+        snap = monitor.telemetry()
+        self.assertIn("available_mib", snap)
+        self.assertIn("psi_avg10", snap)
+        self.assertEqual(set(snap["psi_avg10"]), {"cpu", "memory", "io"})
+        self.assertIsInstance(snap["gpus"], list)

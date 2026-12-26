@@ -36,6 +36,56 @@ class Providers(unittest.TestCase):
         with patch.dict(os.environ, HANG="1"), self.assertRaises(TimeoutError):
             self.invoke("opencode", timeout=0.3)
 
+    def test_streamed_cancellation_notifies_protocol(self):
+        import json
+
+        for provider, expected_method in [
+            ("opencode", "session/cancel"),
+            ("codex", "turn/interrupt"),
+        ]:
+            with self.subTest(provider=provider), tempfile.TemporaryDirectory() as cwd:
+                cancel_log = Path(cwd) / "cancel.jsonl"
+                chunks = []
+
+                async def exercise():
+                    event = asyncio.Event()
+
+                    def on_chunk(text):
+                        chunks.append(text)
+                        event.set()
+
+                    await run(
+                        provider,
+                        "test-model",
+                        "stream hello",
+                        cwd,
+                        timeout=5,
+                        test_cmd=[
+                            sys.executable,
+                            str(Path(__file__).with_name("fake_agent.py").absolute()),
+                        ],
+                        on_chunk=on_chunk,
+                        cancel_event=event,
+                        cancel_grace=1.0,
+                    )
+
+                with (
+                    patch.dict(
+                        os.environ,
+                        STREAM_WAIT="1",
+                        CANCEL_LOG=str(cancel_log),
+                    ),
+                    self.assertRaises(asyncio.CancelledError),
+                ):
+                    asyncio.run(exercise())
+                self.assertEqual(chunks, ["part-1 "])
+                records = [
+                    json.loads(line)
+                    for line in cancel_log.read_text().splitlines()
+                    if line.strip()
+                ]
+                self.assertEqual([r["method"] for r in records], [expected_method])
+
     def test_config_model_selection(self):
         from unittest.mock import AsyncMock, Mock
 

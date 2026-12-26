@@ -141,3 +141,5 @@ def reconcile(root, session):
                 "UPDATE assignments SET state=?,updated=?,goal=NULL WHERE id=?",
                 (state, int(time.time()), row["id"]),
             )
+            return row["id"]
+    return None

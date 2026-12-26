@@ -137,11 +137,25 @@ def main():
     if args.vm:
         install_executable(args.vm.resolve(), binary.with_name("navi-vm"))
     if args.vm or args.binary is None:
-        for script in (ROOT.parents[1] / "crates/navi-vm/python").glob("*.py"):
+        vm_python = (
+            args.vm.resolve().parent / "navi-vm-python"
+            if args.vm and (args.vm.resolve().parent / "navi-vm-python").is_dir()
+            else ROOT.parents[1] / "crates/navi-vm/python"
+        )
+        vm_guest = (
+            vm_python / "guest"
+            if (vm_python / "guest").is_dir()
+            else ROOT.parents[1] / "crates/navi-vm/guest"
+        )
+        for script in vm_python.glob("*.py"):
             write(binary.parent / "navi-vm-python" / script.name, script.read_text())
-        for guest in (ROOT.parents[1] / "crates/navi-vm/guest").iterdir():
+        for guest in vm_guest.iterdir():
             if guest.is_file():
-                write(binary.parent / "navi-vm-python/guest" / guest.name, guest.read_text())
+                write(
+                    binary.parent / "navi-vm-python/guest" / guest.name,
+                    guest.read_text(),
+                    executable=bool(guest.stat().st_mode & 0o111),
+                )
         dashboard=Path.home()/".local/bin/navi-vm-dashboard"
         write(dashboard,"#!/bin/sh\nexec "+shlex.quote(str(binary))+" vm dashboard\n", True)
         write(Path.home()/".local/share/applications/navi-vm.desktop",

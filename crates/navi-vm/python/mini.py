@@ -137,6 +137,7 @@ def dispatch(vm, root, task, source, confirmed, invoke, slot=1):
 
 def recover(root, rust, slot=1):
     import assignments
+    import station
 
     with exclusive(slot):
         marker = marker_path(slot)
@@ -149,7 +150,11 @@ def recover(root, rust, slot=1):
         if session.is_symlink() or not (session / "mini").exists():
             raise ValueError("Invalid session")
         receipt = rust("recover", session)
-        assignments.reconcile(root, session)
+        task = assignments.reconcile(root, session)
         marker.unlink()
         (ROOT / ("stop-" + name)).unlink(missing_ok=True)
+        if task:
+            notification = station.notify(root, task)
+            if notification:
+                receipt["station"] = notification
         return receipt
