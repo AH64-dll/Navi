@@ -19,6 +19,26 @@ import providers
 
 
 class Pilot(unittest.TestCase):
+    def test_storage_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            private = Path(tmp).resolve()
+            link = private / "alias"
+            link.symlink_to(private)
+            with patch.dict(os.environ, NAVI_VM_ROOT=str(private)):
+                self.assertEqual(control.storage_root(), private)
+            for bad in ("relative", str(link), str(private / "missing")):
+                with (
+                    patch.dict(os.environ, NAVI_VM_ROOT=bad),
+                    self.assertRaises(ValueError),
+                ):
+                    control.storage_root()
+            private.chmod(0o755)
+            with (
+                patch.dict(os.environ, NAVI_VM_ROOT=str(private)),
+                self.assertRaises(PermissionError),
+            ):
+                control.storage_root()
+
     @unittest.skipUnless(
         shutil.which("qemu-img"),
         "requires QEMU utils",
@@ -55,6 +75,11 @@ class Pilot(unittest.TestCase):
             result = m.start(control.BIN, extra=1024, cpus=1)
             self.assertFalse(result["network"])
             self.assertEqual(len(domains), 3)
+            self.assertEqual(domains[0].findtext("on_reboot"), "destroy")
+            self.assertIsNone(domains[1].find("on_reboot"))
+            for tree in domains[:2]:
+                listen = tree.find("devices/graphics/listen")
+                self.assertEqual(listen.attrib, {"type": "socket"})
             self.assertEqual(domains[-1].findtext("uuid"), result["uuid"])
             self.assertEqual(domains[-1].findtext("vcpu"), "1")
             self.assertIsNotNone(domains[-1].find("devices/memory"))

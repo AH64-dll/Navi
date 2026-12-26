@@ -17,11 +17,15 @@ sha256sum --quiet -c SHA256SUMS
 
 The dashboard is optional. It runs local checks, lists jobs, sends a browser test and offers an independent VM stop. Hosting requires access to /dev/kvm and /dev/vhost-vsock, a working qemu:///session, 12 GiB available and at least 64 GiB of free disk. Reserve extra physical storage for overlays, installation media and results. If checks fail, the launcher refuses VM creation. Do not weaken machine security controls to force a pass. No VM is started by installation.
 
+## Separate guest storage
+
+To keep the queue, policy, ledger and guest disks together on another volume, create an empty directory with mode 0700 and export NAVI_VM_ROOT with its absolute path before using navid vm. Use the same setting for all commands and the dashboard. Each root has independent pause and budget state. A missing path, symlink or directory accessible by other users is rejected. Mini runtime images remain in the personal profile.
+
 ## Provision one test machine
 
 1. Review the [pinned T3 OS setup](https://github.com/pingdotgg/t3os/blob/64f8339fbc3339f6f07db2ece8818860bf2983a2/docs/setup-by-hand.md#try-it-in-a-virtual-machine) at 64f8339. Build the x86-64 installer ISO for a dedicated test identity with console access. Stop before any USB or physical disk steps. This unattended installer can erase disks. Never use actual block devices. Avoid copying subscriptions, personal passwords, cloud credentials and SSH private keys into the guest. Treat the installer as secret.
-2. Run `./bin/navid vm install --iso /absolute/path/to/t3os.iso --allow-network`. Navi creates a dedicated 64 GiB sparse disk, 4 vCPUs, 8 GiB of RAM and a transient Q35 KVM domain. During installation and configuration only, a private SPICE socket is under `~/.local/share/navi/t3/console.sock`. Use the UUID returned by the command with `virt-viewer --connect qemu:///session UUID`. The guest has outbound user-mode networking during these phases. This may include host and LAN access. Use a dedicated test machine and filtered network. Never enable this networking for untrusted work.
-3. Follow T3 OS installation progress. When instructed to remove installation media, shut the guest down cleanly. Wait for `./bin/navid vm status` to report no running domain. Run `./bin/navid vm configure --allow-network` to boot the disk with the Navi setup CD. Complete T3 OS first boot. In the **guest only**, inspect the setup files, then run the following commands.
+2. Run `./bin/navid vm install --iso /absolute/path/to/t3os.iso --allow-network`. Navi creates a dedicated 64 GiB sparse disk, 4 vCPUs, 8 GiB of RAM and a transient Q35 KVM domain. During installation and configuration only, libvirt selects a private local SPICE socket. Use the UUID returned by the command with `virt-viewer --connect qemu:///session UUID`. The guest has outbound user-mode networking during these phases. This may include host and LAN access. Use a dedicated test machine and filtered network. Never enable this networking for untrusted work.
+3. Follow T3 OS installation progress. The installer domain exits on reboot and retains its disk. If prompted to remove media first, eject the virtual CD and continue the reboot. Wait for `./bin/navid vm status` to report no running domain. Run `./bin/navid vm configure --allow-network` to boot the disk with the Navi setup CD. Complete T3 OS first boot. In the **guest only**, inspect the setup files, then run the following commands.
 
 ~~~sh
 sudo mkdir -p /mnt/navi

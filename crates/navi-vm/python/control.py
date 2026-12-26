@@ -20,7 +20,23 @@ from machine import Machine
 from monitor import sample, usable
 from preflight import probe
 
-ROOT = Path.home() / ".local/share/navi/t3"
+
+def storage_root():
+    location = os.environ.get("NAVI_VM_ROOT")
+    if location is None:
+        return Path.home() / ".local/share/navi/t3"
+    path = Path(location)
+    if not path.is_absolute() or not path.is_dir() or path.resolve() != path:
+        raise ValueError(
+            "NAVI_VM_ROOT requires an existing absolute directory without links"
+        )
+    st = path.stat()
+    if st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise PermissionError("NAVI_VM_ROOT must be private and owned by this user")
+    return path
+
+
+ROOT = storage_root()
 BIN = Path(__file__).resolve().parent.parent / "bin/navi-vm"
 if not BIN.is_file():
     BIN = (

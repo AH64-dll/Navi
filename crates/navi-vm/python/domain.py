@@ -19,6 +19,10 @@ def domain(name, uuid, disk, iso, cid, install=False):
 
     ET.SubElement(root, "cpu", mode="host-passthrough")
 
+    # Let the host exchange the installer for the setup CD at first reboot.
+    if install:
+        ET.SubElement(root, "on_reboot").text = "destroy"
+
     devices = ET.SubElement(root, "devices")
     ET.SubElement(devices, "controller", type="sata", index="0")
 

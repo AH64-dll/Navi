@@ -90,9 +90,7 @@ class Machine:
         if install or configure:
             # Local-only graphical console for initial guest configuration.
             display = ET.SubElement(devices, "graphics", type="spice", autoport="yes")
-            ET.SubElement(
-                display, "listen", type="socket", socket=str(self.root / "console.sock")
-            )
+            ET.SubElement(display, "listen", type="socket")
             ET.SubElement(display, "clipboard", copypaste="no")
             ET.SubElement(display, "filetransfer", enable="no")
         with tempfile.NamedTemporaryFile("wb", suffix=".xml", dir=self.root) as f:
