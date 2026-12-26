@@ -54,14 +54,22 @@ def _mem():
     return False
 
 
-def _disk():
+def _disk(root=None):
     try:
-        return shutil.disk_usage(os.path.expanduser("~")).free >= 64 * GIB
+        path = os.path.abspath(root or os.path.expanduser("~/.local/share/navi/t3"))
+        while True:
+            try:
+                return shutil.disk_usage(path).free >= 64 * GIB
+            except FileNotFoundError:
+                parent = os.path.dirname(path)
+                if parent == path or os.path.islink(path):
+                    return False
+                path = parent
     except OSError:
         return False
 
 
-def probe():
+def probe(root=None):
     checks = {
         "linux_x86_64": platform.system() == "Linux" and platform.machine() == "x86_64",
         "kvm_api_version_12": _kvm(),
@@ -71,7 +79,7 @@ def probe():
             shutil.which(b) for b in ("qemu-system-x86_64", "qemu-img")
         ),
         "mem_available_12gib": _mem(),
-        "disk_free_64gib": _disk(),
+        "disk_free_64gib": _disk(root),
     }
     return {"ready": all(checks.values()), "checks": checks}
 

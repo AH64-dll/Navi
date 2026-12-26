@@ -64,7 +64,7 @@ class Machine:
     def boot(self, disk, iso, install, network, configure=False, extra=0, cpus=4):
         if self.status():
             raise RuntimeError("Already running")
-        if not probe()["ready"]:
+        if not probe(self.root)["ready"]:
             raise RuntimeError("Hardware checks failed. Run doctor.")
         if (
             not iso.is_file()
@@ -106,7 +106,7 @@ class Machine:
     def install(self, iso):
         if self.base.exists() or self.status():
             raise RuntimeError("Already initialized")
-        if not probe()["ready"]:
+        if not probe(self.root)["ready"]:
             raise RuntimeError("Hardware checks failed. Run doctor.")
         if not iso.is_file() or iso.is_symlink():
             raise ValueError("Expected a regular T3 OS ISO")
@@ -142,7 +142,7 @@ class Machine:
         self.build.rename(self.base)
 
     def start(self, binary, network=False, extra=0, cpus=4):
-        if self.status() or not probe()["ready"]:
+        if self.status() or not probe(self.root)["ready"]:
             raise RuntimeError("VM busy or checks failed")
         gen = uuid.uuid4().hex
         active = self.root / gen

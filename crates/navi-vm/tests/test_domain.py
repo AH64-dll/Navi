@@ -3,12 +3,22 @@ import xml.etree.ElementTree as ET
 from unittest import mock
 
 from domain import domain
-from preflight import probe
+from preflight import probe, _disk, GIB
 
 UID = "11111111-1111-1111-1111-111111111111"
 
 
 class TestDomainPreflight(unittest.TestCase):
+    @mock.patch("preflight.shutil.disk_usage")
+    def test_guest_volume_is_measured(self, usage):
+        usage.return_value.free = 64 * GIB
+        self.assertTrue(_disk("/mnt/test/navi"))
+        usage.assert_called_once_with("/mnt/test/navi")
+        usage.return_value.free -= 1
+        self.assertFalse(_disk("/mnt/test/navi"))
+        usage.side_effect = OSError("volume unavailable")
+        self.assertFalse(_disk("/mnt/test/navi"))
+
     def test_no_host_mounts_or_network(self):
         xml = domain("vm", UID, "/disk.raw", "/install.iso", 3)
         root = ET.fromstring(xml)

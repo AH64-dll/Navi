@@ -50,7 +50,7 @@ def rust(*args, data=None, timeout=15):
 
 
 def doctor():
-    report = probe()
+    report = probe(ROOT)
     stats = sample()
     report["checks"]["memory_budget"] = usable() >= 12288
     report["checks"]["runtime"] = BIN.is_file() and bool(shutil.which("openssl"))
