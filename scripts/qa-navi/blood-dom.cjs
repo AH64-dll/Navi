@@ -1,15 +1,15 @@
-/* Real Chromium DOM, stock sandbox and an offline browser-intercepted synthetic page.
-   Runs the distributed Firefox content script in a normal web page with a simulated runtime message port.
-   NOT a Firefox extension deployment, native station, cloud model, voice, GPU or full workflow benchmark. */
+/* Blood Browser with synthetic test content over a private CDP pipe. */
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.env.NAVI_TEST_PLAYWRIGHT||'playwright');
 async function main(){
  const html='<!doctype html><title>Navi controlled settings</title><style>body{font:22px sans-serif;padding:24px}button{font:inherit;padding:15px}input{display:block}</style><main><h1 id="view">Home</h1><button id="toggle">Open Settings</button><input type="password" aria-label="Fixture secret" value="QA-LOCAL-PRIVATE"></main><script>const button=document.querySelector("#toggle"),header=document.querySelector("#view");window.clickCount=0;button.onclick=()=>{window.clickCount++;const open=header.textContent==="Home";header.textContent=open?"Settings":"Home";button.textContent=open?"Close Settings":"Open Settings"};</script>';
- const src=path.resolve(process.argv[2]||'.'),exe=process.env.NAVI_TEST_CHROMIUM;
- if(!exe)throw Error('Set NAVI_TEST_CHROMIUM to a separately installed test Chromium');
- const browser=await chromium.launch({executablePath:exe,headless:true,chromiumSandbox:true,args:['--disable-background-networking']});
- try{
+ const src=path.resolve(process.argv[2]||'.');
+  const exe=process.env.NAVI_TEST_BLOOD_BROWSER;
+  if(!exe)throw Error('Set NAVI_TEST_BLOOD_BROWSER to the absolute path of blood-browser.');
+  const browser=await chromium.launch({executablePath:exe,ignoreDefaultArgs:true,
+    args:['serve','--cdp','--remote-debugging-pipe','--no-first-page']});
+  try{
   const context=await browser.newContext({viewport:{width:1000,height:680},offline:true,serviceWorkers:'block'});
   const page=await context.newPage();let requests=0;const unexpected=[];
   await context.route('**/*',route=>{if(route.request().url()==='https://navi-fixture.invalid/'){requests++;return route.fulfill({status:200,contentType:'text/html',body:html});}unexpected.push('unexpected fixture request');return route.abort();});
@@ -37,7 +37,7 @@ async function main(){
   });
   assert.equal(requests,1);assert(!unexpected.length);assert.equal(res.total_including_warmups,34);
   const pct=(arr,p)=>+[...arr].sort((a,b)=>a-b)[Math.ceil(arr.length*p)-1].toFixed(3);
-  console.log(JSON.stringify({scope:'real Chromium browser DOM/visibility/focus/click/layout; compiled content script, stub extension port; offline synthetic page, stock browser sandbox; NOT Firefox/full station/hardware',chromium:browser.version(),n:32,warmups:2,external_requests:0,verified_clicks:32,stale_rename_refused:true,click_dispatch_median_ms:pct(res.click_ms,.5),click_dispatch_p95_ms:pct(res.click_ms,.95),click_and_two_frames_median_ms:pct(res.click_to_2raf_readback_ms,.5),click_and_two_frames_p95_ms:pct(res.click_to_2raf_readback_ms,.95),raw:res},null,2));
+  console.log(JSON.stringify({scope:'Blood Browser DOM on offline synthetic page with simulated extension port',cdpVersion:browser.version(),n:32,warmups:2,external_requests:0,verified_clicks:32,stale_rename_refused:true,click_dispatch_median_ms:pct(res.click_ms,.5),click_dispatch_p95_ms:pct(res.click_ms,.95),click_and_two_frames_median_ms:pct(res.click_to_2raf_readback_ms,.5),click_and_two_frames_p95_ms:pct(res.click_to_2raf_readback_ms,.95),raw:res},null,2));
  }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

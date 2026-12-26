@@ -1,7 +1,8 @@
-// Single-Chromium lease manager enforcing 1 Write Lease + N Read Leases.
+// Single-Blood Browser lease manager enforcing 1 Write Lease + N Read Leases.
 
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import { delimiter, resolve } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 
 export type LeaseMode = "read" | "write";
@@ -133,22 +134,16 @@ export interface PlaywrightBackendOptions {
 
 const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
 
-const CHROMIUM_CANDIDATE_PATHS = [
-  "/usr/bin/chromium",
-  "/usr/bin/chromium-browser",
-  "/usr/bin/google-chrome",
-];
-
-function detectChromiumExecutable(): string | undefined {
-  for (const candidate of CHROMIUM_CANDIDATE_PATHS) {
-    if (existsSync(candidate)) {
-      return candidate;
-    }
+function detectBloodBrowser(): string {
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    if (!dir) continue;
+    const candidate = resolve(dir, "blood-browser");
+    if (existsSync(candidate)) return candidate;
   }
-  return undefined;
+  throw new Error("Install blood-browser or set BLOOD_BROWSER_BIN");
 }
 
-/** Shared single-Chromium backend: persistent context for writes, ephemeral contexts for reads. */
+/** Shared single-Blood Browser backend: persistent context for writes, ephemeral contexts for reads. */
 export class PlaywrightBrowserBackend implements BrowserBackend {
   private readonly profileDir: string;
   private readonly headless: boolean;
@@ -162,7 +157,7 @@ export class PlaywrightBrowserBackend implements BrowserBackend {
   constructor(options: PlaywrightBackendOptions) {
     this.profileDir = options.profileDir;
     this.headless = options.headless;
-    this.executablePath = options.executablePath ?? detectChromiumExecutable();
+    this.executablePath = options.executablePath ?? detectBloodBrowser();
     this.viewport = options.viewport ?? DEFAULT_VIEWPORT;
   }
 
@@ -184,17 +179,14 @@ export class PlaywrightBrowserBackend implements BrowserBackend {
       headless: this.headless,
       executablePath: this.executablePath,
       viewport: this.viewport,
+      ignoreDefaultArgs: true,
       args: [
-        "--no-sandbox",
-        "--disable-dev-shm-usage",
-        "--disable-gpu",
-        "--disable-background-networking",
-        "--disable-default-apps",
-        "--no-first-run",
+        "serve", "--cdp", "--remote-debugging-pipe", "--shared",
+        `--user-data-dir=${resolve(this.profileDir)}`,
       ],
     });
 
-    // Keep one anchor tab open so closing a write lease page never terminates Chromium.
+    // Keep one anchor tab open so closing a write lease page never terminates Blood Browser.
     const existingPages = context.pages();
     this.anchorPage = existingPages[0] ?? (await context.newPage());
     this.persistentContext = context;
@@ -214,7 +206,7 @@ export class PlaywrightBrowserBackend implements BrowserBackend {
     const persistent = await this.ensurePersistentContext();
 
     if (mode === "write") {
-      // Ensure anchor page exists so closing the write page keeps Chromium alive.
+      // Ensure anchor page exists so closing the write page keeps Blood Browser alive.
       if (!this.anchorPage || this.anchorPage.isClosed()) {
         this.anchorPage = await persistent.newPage();
       }
@@ -229,7 +221,7 @@ export class PlaywrightBrowserBackend implements BrowserBackend {
       };
     }
 
-    // Read leases use an isolated incognito BrowserContext inside the same Chromium binary.
+    // Read leases use an isolated incognito BrowserContext inside the same Blood Browser binary.
     const browser: Browser | null = persistent.browser();
     if (browser) {
       const readContext = await browser.newContext({ viewport: this.viewport });
@@ -245,15 +237,7 @@ export class PlaywrightBrowserBackend implements BrowserBackend {
       };
     }
 
-    const fallbackPage = await persistent.newPage();
-    return {
-      page: fallbackPage,
-      release: async () => {
-        if (!fallbackPage.isClosed()) {
-          await fallbackPage.close();
-        }
-      },
-    };
+    throw new Error("Isolated browser context unavailable");
   }
 
   async close(timeoutMs: number): Promise<void> {
@@ -414,7 +398,7 @@ export class LeaseManager {
       this.writeLeaseId = id;
     }
 
-    // If shutdown started while awaiting Chromium launch, immediately tear down the new session.
+    // If shutdown started while awaiting Blood Browser launch, immediately tear down the new session.
     if (this.shuttingDown) {
       if (this.writeLeaseId === id) {
         this.writeLeaseId = null;

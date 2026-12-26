@@ -1,6 +1,6 @@
 # Rendering images
 
-`render/render.mjs` turns a File into a PNG with the same components, tokens and fonts as web apps. It needs Node and a headless Chrome or Chromium (`google-chrome-stable` in the sandbox; set `CHROME_BIN` to point elsewhere). It renders locally; Chrome may fetch only public `https` hosts, local files and data URIs while it draws. Run it in the workspace box. Write specs and projects there too, or copy a spec you wrote in the tools box over with `tools workspace put --path FILE`; write PNGs under `/downloads/`, then open and send them by that path with `tools`.
+`render/render.mjs` turns a File into a PNG with the same components, tokens and fonts as web apps. It needs Node and Blood Browser (set `BLOOD_BROWSER_BIN` for a custom path). It renders locally; Blood Browser may fetch only public `https` hosts, local files and data URIs while it draws. Run it in the workspace box. Write specs and projects there too, or copy a spec you wrote in the tools box over with `tools workspace put --path FILE`; write PNGs under `/downloads/`, then open and send them by that path with `tools`.
 
 ```bash
 node /skills/platform/files/render/render.mjs --list
@@ -8,7 +8,7 @@ node /skills/platform/files/render/render.mjs --spec /tmp/card.json --out /downl
 node /skills/platform/files/render/render.mjs --project /tmp/trip --route /details --out /downloads/details.png
 ```
 
-`--out` names the PNG to write. The command prints one JSON line with the output path on success and exits non-zero with the reason on failure. `--clips <regions.json>` in its place writes several PNGs from one page in one Chrome: a JSON array of `{"y", "height", "out"}` regions, each with all three, in CSS pixels from the top of the page, such as images stacked at fixed heights; it prints their paths.
+`--out` names the PNG to write. The command prints one JSON line with the output path on success and exits non-zero with the reason on failure. `--clips <regions.json>` in its place writes several PNGs from one page in one Blood Browser: a JSON array of `{"y", "height", "out"}` regions, each with all three, in CSS pixels from the top of the page, such as images stacked at fixed heights; it prints their paths.
 
 ## Authored image cards
 
@@ -51,6 +51,6 @@ Open every PNG with `tools read` and apply Visual verification (it reads workspa
 
 ## Static document export
 
-For a layout-preserving PDF, render the project with `--html` to write its static page, then print that HTML with headless Chrome, both in the workspace box. Inspect the PDF pages for clipping, page breaks, and missing content before upload. Use the browser's print options when available to control page size and margins.
+For a layout-preserving PDF, render the project with `--html` to write its static page, then print that HTML with headless Blood Browser, both in the workspace box. Inspect the PDF pages for clipping, page breaks, and missing content before upload. Use the browser's print options when available to control page size and margins.
 
 A project render still compiles the source. Repair compilation errors before retrying; switching from hosting to local rendering does not bypass broken code. Links, expanding sections, filters, and local state do not become interactive in PNG or PDF output. Expand or reorganize essential content before export. For a simple document, compose a Google Doc through its native workflow instead.

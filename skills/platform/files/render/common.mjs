@@ -1,19 +1,18 @@
-// Chrome, DevTools protocol and esbuild plumbing shared by render.mjs and snapshot.mjs.
+// Blood Browser, DevTools protocol and esbuild plumbing shared by render.mjs and snapshot.mjs.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const callTimeoutMs = 45000;
 
-export function launchChrome(binary, profileDir, extraFlags = []) {
-    const flags = [...extraFlags, '--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-sync', '--disable-breakpad', '--disable-crash-reporter', '--disable-dev-shm-usage', `--user-data-dir=${path.join(profileDir, 'profile')}`, '--remote-debugging-pipe', 'about:blank'];
-    // Chrome gets its own process group so every helper process dies with it, even when this script is cut short.
+export function launchBrowser(binary, profileDir) {
+    const flags = ['serve', '--cdp', '--remote-debugging-pipe', '--shared', `--user-data-dir=${path.join(profileDir, 'profile')}`];
+    // Blood Browser gets its own process group so every helper process dies with it, even when this script is cut short.
     // A preloaded clock shim (agent evals pin the sandbox's wall clock with libfaketime) intercepts every clock read, which
-    // stalls Chrome's frame scheduling until screenshots time out; Chrome keeps the real clock.
+    // stalls Blood Browser's frame scheduling until screenshots time out; Blood Browser keeps the real clock.
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'LD_PRELOAD' && !name.startsWith('FAKETIME')));
     const proc = spawn(binary, flags, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], detached: true, env });
     const cdp = new DevTools(proc.stdio[3], proc.stdio[4]);
@@ -24,7 +23,7 @@ export function launchChrome(binary, profileDir, extraFlags = []) {
     proc.on('error', (error) => { cdp.closed(error.message); gone(); });
     proc.on('exit', () => { cdp.closed(stderr); gone(); });
     let killed = false;
-    // Resolves once Chrome has exited, after which it no longer writes into its profile.
+    // Resolves once Blood Browser has exited, after which it no longer writes into its profile.
     const kill = () => {
         if (!killed) {
             killed = true;
@@ -37,13 +36,13 @@ export function launchChrome(binary, profileDir, extraFlags = []) {
 }
 
 // Makes this run's work directory, recording the run that owns it. A run killed by the bash time limit cannot clean up
-// after itself, and its Chrome keeps memory a sandbox does not have, so Chrome left under another run's directory with
+// after itself, and its Blood Browser keeps memory a sandbox does not have, so Blood Browser left under another run's directory with
 // this prefix is killed, unless that run is still alive, and that run's directory is removed. Returns the directory and
 // how many processes were killed.
 export function claimWorkDir(prefix) {
     const workDir = mkdtempSync(prefix);
     writeFileSync(path.join(workDir, 'owner'), String(process.pid));
-    const stale = killStaleChrome(prefix, workDir);
+    const stale = killStaleBrowser(prefix, workDir);
     removeDeadWorkDirs(prefix, workDir);
     return { workDir, stale };
 }
@@ -68,7 +67,7 @@ function removeDeadWorkDirs(prefix, currentWorkDir) {
     }
 }
 
-function killStaleChrome(workDirPrefix, currentWorkDir) {
+function killStaleBrowser(workDirPrefix, currentWorkDir) {
     let entries;
     try {
         entries = readdirSync('/proc');
@@ -83,9 +82,9 @@ function killStaleChrome(workDirPrefix, currentWorkDir) {
         } catch {
             continue;
         }
-        // Chrome rewrites its process title, so its arguments arrive as one space-separated string rather than NUL-separated.
+        // Accept either NUL or space separated arguments.
         const executable = command.split(/[\0 ]/)[0];
-        if (!/chrom|headless_shell/i.test(path.basename(executable))) continue;
+        if (!/^blood-browser$/.test(path.basename(executable))) continue;
         const profile = command.match(/(?:^|[\0 ])--user-data-dir=([^\0 ]+)/)?.[1];
         if (!profile || !profile.startsWith(workDirPrefix) || profile.startsWith(currentWorkDir) || ownerAlive(path.dirname(profile))) continue;
         try {
@@ -106,7 +105,7 @@ function ownerAlive(workDir) {
     }
 }
 
-// Chrome may only fetch the page itself, data: URIs, files the sandbox already holds and public https hosts; private and
+// Blood Browser may only fetch the page itself, data: URIs, files the sandbox already holds and public https hosts; private and
 // numeric hosts are refused so a poisoned spec cannot pull internal services into the image.
 export function allowedRequest(url) {
     let parsed;
@@ -144,10 +143,10 @@ class DevTools {
             }
             if (start < chunk.length) pieces.push(chunk.slice(start));
         });
-        // Chrome answers on the pipe before its first window exists, and until then a tab opened into that window fails
-        // with "no browser is open", so tabs open only once Chrome has reported the first window's page, bounded like a call.
+        // Blood Browser answers on the pipe before its first window exists, and until then a tab opened into that window fails
+        // with "no browser is open", so tabs open only once Blood Browser has reported the first window's page, bounded like a call.
         const firstPage = this.waitFor('Target.targetCreated', undefined, ({ targetInfo }) => targetInfo.type === 'page');
-        this.started = Promise.all([withTimeout(firstPage, 45000, "Chrome opened no window within 45s; the sandbox may be out of memory"), this.send('Target.setDiscoverTargets', { discover: true })]);
+        this.started = Promise.all([withTimeout(firstPage, 45000, "Blood Browser opened no window within 45s; the sandbox may be out of memory"), this.send('Target.setDiscoverTargets', { discover: true })]);
         this.started.catch(() => {});
     }
     dispatch(message) {
@@ -174,7 +173,7 @@ class DevTools {
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pending.delete(id);
-                reject(new Error(`${method} got no answer from Chrome within ${callTimeoutMs / 1000}s; the page may be stuck in a loop or the sandbox may be out of memory`));
+                reject(new Error(`${method} got no answer from Blood Browser within ${callTimeoutMs / 1000}s; the page may be stuck in a loop or the sandbox may be out of memory`));
             }, callTimeoutMs);
             timer.unref();
             this.pending.set(id, { method, sessionId, resolve: (value) => { clearTimeout(timer); resolve(value); }, reject: (error) => { clearTimeout(timer); reject(error); } });
@@ -186,7 +185,7 @@ class DevTools {
         await this.started;
         const { targetId } = await this.send('Target.createTarget', { url: 'about:blank', newWindow });
         const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
-        const crash = "Chrome's page crashed, usually because the sandbox ran out of memory; snapshot fewer routes or widths at a time";
+        const crash = "Blood Browser's page crashed, usually because the sandbox ran out of memory; snapshot fewer routes or widths at a time";
         let crashed = false;
         this.on('Inspector.targetCrashed', sessionId, () => { crashed = true; this.abort(sessionId, crash); });
         await this.send('Inspector.enable', {}, sessionId);
@@ -202,7 +201,7 @@ class DevTools {
     }
     closed(detail) {
         if (this.exited) return;
-        // Chrome logs harmless desktop-service noise (dbus, GLib) on every start; only its other last lines explain an exit.
+        // Blood Browser logs harmless desktop-service noise (dbus, GLib) on every start; only its other last lines explain an exit.
         this.exited = `browser exited. ${detail.trim().split('\n').filter((line) => !/dbus|GLib|Fontconfig/.test(line)).slice(-3).join(' ')}`.trim();
         this.abort(undefined, this.exited);
     }
@@ -215,23 +214,12 @@ export function withTimeout(promise, ms, message) {
     });
 }
 
-export function findChrome() {
-    const candidates = [process.env.CHROME_BIN, 'google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser'].filter(Boolean);
-    for (const candidate of candidates) {
-        if (path.isAbsolute(candidate) && existsSync(candidate)) return candidate;
-        const found = spawnSync('sh', ['-c', 'command -v -- "$1"', 'sh', candidate], { encoding: 'utf8' });
-        if (found.status === 0 && found.stdout.trim()) return found.stdout.trim();
-    }
-    const playwright = path.join(homedir(), '.cache', 'ms-playwright');
-    if (existsSync(playwright)) {
-        for (const dir of readdirSync(playwright).filter((name) => name.startsWith('chromium')).sort().reverse()) {
-            for (const layout of ['chrome-linux/chrome', 'chrome-linux64/chrome', 'chrome-linux/headless_shell', 'chrome-linux64/headless_shell']) {
-                const binary = path.join(playwright, dir, layout);
-                if (existsSync(binary)) return binary;
-            }
-        }
-    }
-    fail('No Chrome or Chromium binary found. Set CHROME_BIN to a headless-capable browser.');
+export function findBrowser() {
+    const binary = process.env.BLOOD_BROWSER_BIN || 'blood-browser';
+    if (path.isAbsolute(binary) && existsSync(binary)) return binary;
+    const found = spawnSync('sh', ['-c', 'command -v -- "$1"', 'sh', binary], { encoding: 'utf8' });
+    if (found.status === 0 && found.stdout.trim()) return found.stdout.trim();
+    fail('Install blood-browser or set BLOOD_BROWSER_BIN.');
 }
 
 export function fail(message) {

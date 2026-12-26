@@ -7,7 +7,13 @@ import tempfile
 from pathlib import Path
 
 GUEST_FILES = ("cert.pem", "key.pem", "ca.pem")
-SETUP_FILES = ("navi-seed", "navi-worker.service", "navi-seed.service", "setup.sh")
+SETUP_FILES = (
+    "navi-seed",
+    "navi-worker.service",
+    "navi-seed.service",
+    "setup.sh",
+    "install-blood.sh",
+)
 BINARY_NAME = "navi-vm"
 
 

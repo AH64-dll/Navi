@@ -1,6 +1,6 @@
 """Two independent binaries, their web UIs and a disposable text-only provider.
 
-Requires Python Playwright and Chromium. The default run stays on loopback.
+Requires Python Playwright and Blood Browser. The default run stays on loopback.
 --online explicitly opts into Cloudflare Quick Tunnel using synthetic data.
 """
 import argparse
@@ -78,7 +78,13 @@ def run(binary, online):
         endpoint = f"http://127.0.0.1:{provider.server_port}"
         urls = [stack.enter_context(profile(binary, root / label, endpoint)) for label in ("a", "b")]
         pw = stack.enter_context(sync_playwright())
-        browser = pw.chromium.launch(executable_path=shutil.which("chromium"), headless=True)
+        exe = shutil.which("blood-browser")
+        if not exe:
+            raise RuntimeError("Put blood-browser on PATH")
+        browser = pw.chromium.launch(
+            executable_path=exe, ignore_default_args=True,
+            args=["serve", "--cdp", "--remote-debugging-pipe", "--no-first-page"],
+        )
         stack.callback(browser.close)
         pages = []
         errors = []

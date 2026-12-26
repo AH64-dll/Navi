@@ -16,7 +16,7 @@ For private CI, see `native-workflow.yml.example`. It is an inert template; ther
 
 ## Additional bounded checks
 
-- `node scripts/qa-navi/chromium-dom.cjs .`: real protected headless Chromium and offline fixture; set NAVI_TEST_CHROMIUM and NAVI_TEST_PLAYWRIGHT to locally installed tools. The extension message port is simulated.
+- `node scripts/qa-navi/blood-dom.cjs .` runs the offline DOM fixture. Set NAVI_TEST_BLOOD_BROWSER to the absolute binary path and NAVI_TEST_PLAYWRIGHT to the Playwright module. The Station render test uses the same settings. Blood Browser 0.1 uses the lightweight backdrop because the 3D scene stalls input. The friends test uses blood-browser on PATH. The extension message port is simulated.
 - `python3 -B scripts/qa-navi/stream-release.py /absolute/path/to/navid` and `python3 -B scripts/qa-navi/stream-failure.py /absolute/path/to/navid`: real Navi worker and a synthetic loopback provider, no actual credentials or paid model.
 - `NAVI_TEST_BINARY=/absolute/path/to/navid python3 -B apps/navi/scripts/test_workspace_real.py`: sandboxed Firefox, restart & fictional cookie, separation between two distinct temporary profiles; exit 77 means **not run**.
 - For distribution integrity use `sha256sum -c SHA256SUMS` from inside the extracted artifact, plus `archive-check.py` and `archive-privacy.py` on the ZIP. The privacy heuristics are not a general security audit.

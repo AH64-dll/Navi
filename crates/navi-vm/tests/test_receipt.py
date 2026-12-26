@@ -1,7 +1,7 @@
 """Exercise guest screenshot capture and the independent host verifier."""
 
 import base64
-import importlib.util
+import shutil
 import unittest
 
 import fixture
@@ -9,8 +9,8 @@ import verify
 
 
 @unittest.skipUnless(
-    fixture._chromium() and importlib.util.find_spec("playwright"),
-    "requires sandboxed Chromium and Playwright",
+    shutil.which("blood-browser"),
+    "requires Blood Browser",
 )
 class Receipt(unittest.TestCase):
     def test_real_browser_receipt(self):

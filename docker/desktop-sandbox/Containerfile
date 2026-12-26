@@ -6,7 +6,7 @@
 FROM docker.io/library/node:24-bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
-    CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium \
+    BLOOD_BROWSER_BIN=/usr/local/bin/blood-browser \
     BROWSER_PROFILE_DIR=/data/profile \
     BROWSER_HEADLESS=true \
     HOST=127.0.0.1 \
@@ -17,7 +17,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
-    chromium \
+    gzip \
     curl \
     fonts-liberation \
     fonts-noto-core \
@@ -31,6 +31,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xdotool \
     xvfb \
   && rm -rf /var/lib/apt/lists/*
+
+COPY crates/navi-vm/guest/install-blood.sh /tmp/install-blood.sh
+RUN bash /tmp/install-blood.sh /usr/local/bin/blood-browser && rm /tmp/install-blood.sh
 
 # Create unprivileged user `anu` (avoiding UID 1000 used by the base image's `node` user).
 RUN groupadd --gid 10001 anu \

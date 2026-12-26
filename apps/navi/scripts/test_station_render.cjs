@@ -1,13 +1,13 @@
-/* Actual offline Chromium layout + input, not a GTK/Wayland or real-daemon test.
-   Stock browser sandbox is mandatory. Only the dedicated temp profile is used. */
+/* Blood Browser with synthetic test content over a private CDP pipe. */
 'use strict';
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.NAVI_TEST_PLAYWRIGHT||'playwright');
 async function test(){
-  if(!process.env.NAVI_TEST_CHROMIUM)throw Error('Set NAVI_TEST_CHROMIUM to your test Chromium executable.');
-  const browser=await chromium.launch({executablePath:process.env.NAVI_TEST_CHROMIUM,
-    chromiumSandbox:true,headless:true,args:['--disable-background-networking']});
+  const exe=process.env.NAVI_TEST_BLOOD_BROWSER;
+  if(!exe)throw Error('Set NAVI_TEST_BLOOD_BROWSER to the absolute path of blood-browser.');
+  const browser=await chromium.launch({executablePath:exe,ignoreDefaultArgs:true,
+    args:['serve','--cdp','--remote-debugging-pipe','--no-first-page']});
   const captured=[];
   try{
     for(const [width,height] of [[1280,800],[960,640],[720,560]]){
@@ -36,6 +36,7 @@ async function test(){
           return route.fulfill({path:local});
         });
         await page.goto('https://navi-station.invalid/index.html');
+        await page.bringToFront();
         await page.waitForFunction(()=>document.querySelector('#workspace-badge')?.textContent==='Isolated test');
         const settings=page.locator('#empty-settings');
         await settings.click();

@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 // Renders a File to PNG with the shared Files components, tokens and fonts, driving a
-// headless Chrome over the DevTools protocol. Usage:
+// headless Blood Browser over the DevTools protocol. Usage:
 //   node render.mjs --spec card.json --out /downloads/card.png            a spec whose root is ImageFrame renders the 390×480 image card
 //   node render.mjs --project <dir> --out /downloads/page.png [--route /]  a File project's App.tsx
 //   node render.mjs --module page.mjs --out /downloads/page.png           default export: (kit) => element
-//   node render.mjs --module page.mjs --clips clips.json                  one page, one PNG per [{"y", "height", "out"}] region, in one Chrome session
+//   node render.mjs --module page.mjs --clips clips.json                  one page, one PNG per [{"y", "height", "out"}] region, in one Blood Browser session
 //   node render.mjs --list
 // Options: --width, --height <px|auto>, --scale (2), --ground <true|false>, --html <path>
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { allowedRequest, claimWorkDir, fail, findChrome, launchChrome, loadEsbuild, withTimeout } from './common.mjs';
+import { allowedRequest, claimWorkDir, fail, findBrowser, launchBrowser, loadEsbuild, withTimeout } from './common.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const kitPath = path.join(here, 'kit.mjs');
@@ -40,10 +40,10 @@ async function main() {
     const scale = Number(args.scale ?? 2);
     const htmlPath = args.html ?? path.join(workDir, 'page.html');
     writeFileSync(htmlPath, document(kit.renderToStaticMarkup(element), { width, ground, css }));
-    const session = launchChrome(findChrome(), workDir);
+    const session = launchBrowser(findBrowser(), workDir);
     let output;
     try {
-        output = await withTimeout(renderPage(session, pathToFileURL(htmlPath).href, { width, height, ground, scale, project: Boolean(args.project), clips }), renderTimeoutMs, `Chrome did not finish within ${renderTimeoutMs / 1000}s`);
+        output = await withTimeout(renderPage(session, pathToFileURL(htmlPath).href, { width, height, ground, scale, project: Boolean(args.project), clips }), renderTimeoutMs, `Blood Browser did not finish within ${renderTimeoutMs / 1000}s`);
     } catch (error) {
         await session.kill();
         fail(error.message);

@@ -30,12 +30,14 @@ jobs:
           npm --prefix web run typecheck
           npm --prefix web run build
           npm --prefix services/browser-driver run build
-          npm --prefix services/browser-driver test
           git diff --exit-code -- apps/navi/browser apps/navi/ui/scene.bundle.js web/dist
       - name: VM browser and ISO test dependencies
         run: |
-          python3 -m pip install playwright pycdlib
-          python3 -m playwright install chromium
+          python3 -m pip install pycdlib
+          mkdir -m 700 "$RUNNER_TEMP/navi-bin"
+          bash crates/navi-vm/guest/install-blood.sh "$RUNNER_TEMP/navi-bin/blood-browser"
+          echo "$RUNNER_TEMP/navi-bin" >> "$GITHUB_PATH"
+          BLOOD_BROWSER_BIN="$RUNNER_TEMP/navi-bin/blood-browser" npm --prefix services/browser-driver test
       - name: Locked Rust build and tests
         run: |
           cargo build --locked --workspace

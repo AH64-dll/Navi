@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds a File project the way the hosted compiler does, runs it inside the hosted frame (the same runtime loader,
-// sandbox and content security policy) in headless Chrome, and reports what a reviewer would otherwise find by hand:
+// sandbox and content security policy) in headless Blood Browser, and reports what a reviewer would otherwise find by hand:
 // screenshots at each width, runtime errors, blocked requests, overflow, clipped, squeezed or overlapping text, image
 // problems, contrast, small tap targets, numbers scrambled in right-to-left text, text artifacts, content slips such as
 // numbering gaps or a weekday that disagrees with its date, and broken links, after source findings from lint.mjs. Usage:
@@ -14,7 +14,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { allowedRequest, claimWorkDir, fail, findChrome, launchChrome, loadEsbuild, withTimeout } from './common.mjs';
+import { allowedRequest, claimWorkDir, fail, findBrowser, launchBrowser, loadEsbuild, withTimeout } from './common.mjs';
 import { composeStyle, maxAttached, maxTilePixels, maxTileSide, planImages } from './compose.mjs';
 import { describeFindings, lintProject } from './lint.mjs';
 import { bundleSite } from './page-kit/bundle.mjs';
@@ -62,11 +62,11 @@ async function main() {
     const previous = readPrevious(out);
     clearOut(out);
     const { workDir, stale } = claimWorkDir(path.join(tmpdir(), 'file-snapshot-'));
-    // A window per CPU, as many as memory holds beside Chrome itself, each drawing views in a renderer of its own.
+    // A window per CPU, as many as memory holds beside Blood Browser itself, each drawing views in a renderer of its own.
     const memory = Math.min(totalmem(), process.constrainedMemory?.() || Infinity);
     const windows = Math.max(1, Math.min(availableParallelism(), Math.floor((memory - 512e6) / 512e6)));
-    // Chrome starts up while the source builds.
-    const session = launchChrome(findChrome(), workDir, ['--disable-features=IsolateSandboxedIframes,site-per-process', '--disable-site-isolation-trials', `--renderer-process-limit=${windows}`, '--disable-lcd-text']);
+    // Blood Browser starts up while the source builds.
+    const session = launchBrowser(findBrowser(), workDir);
     try {
         const source = scanSource(project);
         const site = await buildSite(project, path.join(workDir, 'site'));
@@ -462,7 +462,7 @@ async function capture(session, servers, shot, { requestedRoutes, widths, action
         }
         if (!context) return;
         const total = Math.ceil(await evaluate(`document.querySelector('iframe').getBoundingClientRect().bottom + scrollY`));
-        // A viewport the size of one tile, scrolled tile by tile, keeps Chrome's memory flat however long the page is.
+        // A viewport the size of one tile, scrolled tile by tile, keeps Blood Browser's memory flat however long the page is.
         const tileHeight = Math.floor(Math.min(maxTileSide, maxTilePixels / width));
         await setViewport(width, tileHeight);
         for (let y = 0, part = 1; y < total; y += tileHeight, part++) {
@@ -478,7 +478,7 @@ async function capture(session, servers, shot, { requestedRoutes, widths, action
     };
     // Another window costs about a second to open and warm up, so one opens only when the views left would give it two,
     // or one slow enough to repay it, counted again each time a view's links add more. Each window is its own, so none is
-    // a background tab whose frames Chrome throttles. A window with nothing left to draw waits while others draw, since
+    // a background tab whose frames Blood Browser throttles. A window with nothing left to draw waits while others draw, since
     // their links can add views. Once one fails, the others take no new views, and the views in flight finish before the
     // error goes on, so nothing writes to the list of views after the capture has tidied it.
     const renderAll = async (jobs) => {
@@ -1107,7 +1107,7 @@ function audit({ width, screenHeight, full, palette, calendar, today }) {
     }
     // Each word's line boxes: a word on two lines was broken inside it, and a text whose every word sits on its own line is
     // squeezed into a column too narrow for it. Breaks at hyphens, in long tokens such as URLs, and in scripts that may
-    // break between any two letters are how wrapping should work, so only plain words up to 20 letters count. Chrome breaks
+    // break between any two letters are how wrapping should work, so only plain words up to 20 letters count. Blood Browser breaks
     // inside a word only where the style allows it, so most text needs no word-by-word measuring. One word per line counts
     // only in a column under half the page wide: long words at full width, and table headings, fact labels and chart
     // labels over narrow columns, wrap that way on purpose.
@@ -1545,7 +1545,7 @@ function linkChecker() {
     const pending = [];
     const stop = new AbortController();
     const check = async (url) => {
-        const attempt = (method) => fetch(url, { method, redirect: 'follow', signal: AbortSignal.any([stop.signal, AbortSignal.timeout(6000)]), headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36' } });
+        const attempt = (method) => fetch(url, { method, redirect: 'follow', signal: AbortSignal.any([stop.signal, AbortSignal.timeout(6000)]), headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Blood Browser/126.0 Safari/537.36' } });
         try {
             let response = await attempt('HEAD');
             if (response.status >= 400) response = await attempt('GET');
@@ -1594,7 +1594,7 @@ function formatReport({ project, site, source, shot, links, widths, timing, out 
     }
     if (shot.incomplete) lines.push(`Stopped early: ${shot.incomplete}. This report covers what finished; snapshot the rest with fewer --routes, --widths or steps.`);
     if (shot.unvisited.length) lines.push(`Not checked: ${shot.unvisited.join(', ')}, linked beyond the first ${routeLimit} routes. Snapshot them with --routes.`);
-    if (shot.stale) lines.push(`Stopped ${shot.stale} Chrome process(es) left running by an earlier snapshot that was cut off.`);
+    if (shot.stale) lines.push(`Stopped ${shot.stale} Blood Browser process(es) left running by an earlier snapshot that was cut off.`);
     lines.push(site.warnings.length ? `Build: ok, ${site.warnings.length} warning(s)` : 'Build: ok');
     list(site.warnings, (warning) => warning);
     lines.push(...sourceLines(source));

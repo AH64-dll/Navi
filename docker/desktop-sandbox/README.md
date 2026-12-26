@@ -5,10 +5,10 @@ Rootless container image bundling the Tier 2 Playwright `browser-driver` (`servi
 ## Design Highlights
 
 - **Non-root by default (`anu`, UID 10001):** runs with `--cap-drop=ALL` and `--security-opt=no-new-privileges`.
-- **Chromium Lock Scrubber:** `entrypoint.sh` removes stale `SingletonLock`, `SingletonSocket`, and `SingletonCookie` files from `/data/profile` on every boot before launching anything.
+- **Legacy Chromium lock cleanup:** `entrypoint.sh` removes stale `SingletonLock`, `SingletonSocket`, and `SingletonCookie` files from `/data/profile` on every boot before launching anything.
 - **Headless-first, Lazy X11/noVNC:** boots only `browser-driver` in headless mode. `Xvfb`, `openbox`, `x11vnc`, and `websockify` (bound to `/tmp/novnc.sock`) are NOT started until `start-desktop.sh` is invoked, and are torn down cleanly by `stop-desktop.sh`.
-- **Graceful 5s Shutdown:** `SIGTERM`/`SIGINT` calls `POST /shutdown` on `browser-driver` with a 5-second grace window so Chromium flushes profile cookies cleanly without corrupting locks.
-- **Single Chromium, 1 Write + N Read Leases:** write leases share `/data/profile` exclusively; concurrent read leases run in isolated ephemeral contexts inside the same Chromium binary.
+- **Graceful 5s Shutdown:** `SIGTERM`/`SIGINT` calls `POST /shutdown` on `browser-driver` with a 5-second grace window so Blood Browser flushes profile cookies cleanly without corrupting locks.
+- **Single Blood Browser, 1 Write + N Read Leases:** write leases share `/data/profile` exclusively; concurrent read leases run in isolated ephemeral contexts inside the same Blood Browser binary.
 
 ## Build
 
@@ -34,7 +34,7 @@ docker build \
 
 ## Run (Hardened Rootless)
 
-Create a host directory for the persistent Chromium profile (and optional shared runtime socket directory):
+Create a host directory for the persistent Blood Browser profile (and optional shared runtime socket directory):
 
 ```bash
 mkdir -p ./anu-profile

@@ -6,7 +6,7 @@ Requires=navi-seed.service
 [Service]
 Type=simple
 User=naviworker
-Environment=PATH=/opt/navi-venv/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Group=naviworker
 ExecStart=/run/navi-guest/navi-vm guest /run/navi-guest
 NoNewPrivileges=yes

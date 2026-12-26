@@ -2,7 +2,7 @@
 
 Without KVM, [Navi Mini](docs/Mini.md) runs reviewed Python tasks inside an offline Linux guest using QEMU software emulation.
 
-The [T3 OS guest pilot](docs/T3OS.md) adds an optional KVM backend. Start with `./bin/navid vm doctor`. Live guest operation still needs hardware qualification.
+The [T3 OS guest pilot](docs/T3OS.md) adds an optional KVM backend. Start with `./bin/navid vm doctor`. An offline browser assignment and two fresh boots passed on one Fedora host.
 
 Navi Station and Navi Connect share one Rust workspace. Launch Station for desktop work. Open Connect for personal chat, friends, channels, routines, memory and the vault. Connect runs independently, so the desktop daemon can stay small and work offline.
 
@@ -58,5 +58,7 @@ If you set CARGO_TARGET_DIR, use its path in place of target. The original Rust 
 - [Verification results and repeatable commands](docs/VERIFICATION.md)
 - [Station agent links](apps/navi/docs/agent-links.md)
 - [Original Station reference](apps/navi/README.md)
+
+Navi uses [Blood Browser](https://github.com/context-dot-dev/blood-browser/releases/tag/v0.1.3) for browser automation and offline VM receipts. For a Linux x86-64 source installation, run `mkdir -p ~/.local/bin` and `bash crates/navi-vm/guest/install-blood.sh ~/.local/bin/blood-browser`. Put that directory on PATH. The browser driver and file renderer also accept an absolute BLOOD_BROWSER_BIN path. Playwright controls Blood Browser over a private CDP pipe. Use a fresh profile for this backend. Keep the existing Firefox extension for interactive browsing.
 
 The optional Playwright driver, desktop containers and account-backed channels have their own prerequisites. Skill packs supply guidance. A skill does not grant access to a site or configure an account.

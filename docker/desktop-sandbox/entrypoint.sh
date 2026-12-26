@@ -52,7 +52,7 @@ graceful_shutdown() {
   if [[ -n "${DRIVER_PID}" ]] && kill -0 "${DRIVER_PID}" 2>/dev/null; then
     request_driver_shutdown
 
-    # Wait up to 5 seconds for browser-driver + Chromium to flush cookies and exit cleanly.
+    # Wait up to 5 seconds for browser-driver + Blood Browser to flush cookies and exit cleanly.
     local waited=0
     while kill -0 "${DRIVER_PID}" 2>/dev/null && [[ "${waited}" -lt 50 ]]; do
       sleep 0.1

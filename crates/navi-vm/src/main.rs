@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs Python Playwright, Chromium and OpenSSL"]
+    #[ignore = "needs Python, Blood Browser and OpenSSL"]
     fn browser_over_tls() -> Result<()> {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let cmd = Command::new("python3")

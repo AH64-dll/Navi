@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Navi T3 guest offline Chromium acceptance fixture."""
+"""Navi T3 guest offline Blood Browser acceptance fixture."""
 
 import base64
+import json
 import shutil
+import subprocess
 import struct
 
 TITLE = "Welcome to Navi"
@@ -19,20 +21,6 @@ main{{text-align:center}} h1{{font-size:48px;margin:0 0 24px}}
 <body><main><h1>{TITLE}</h1><div class="bar" role="img" aria-label="aqua bar"></div></main></body></html>"""
 
 
-def _chromium():
-    for name in (
-        "chromium",
-        "chromium-browser",
-        "google-chrome",
-        "google-chrome-stable",
-        "chrome",
-    ):
-        path = shutil.which(name)
-        if path:
-            return path
-    return None
-
-
 def _check_png(data):
     if data[:8] != b"\x89PNG\r\n\x1a\n" or len(data) < 33 or data[12:16] != b"IHDR":
         raise AssertionError("screenshot is not a valid PNG")
@@ -43,28 +31,32 @@ def _check_png(data):
 
 
 def run():
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as driver:
-        browser = driver.chromium.launch(
-            executable_path=_chromium(),
-            headless=True,
-            chromium_sandbox=True,
-            timeout=15000,
-            args=["--disable-background-networking"],
-        )
-        try:
-            page = browser.new_page(
-                viewport={"width": WIDTH, "height": HEIGHT},
-                offline=True,
-                service_workers="block",
-            )
-            page.set_default_timeout(10000)
-            page.set_content(HTML)
-            title = page.title()
-            if title != TITLE:
-                raise ValueError("wrong title")
-            png = _check_png(page.screenshot())
-            return {"title": title, "png": base64.b64encode(png).decode("ascii")}
-        finally:
-            browser.close()
+    browser = shutil.which("blood-browser")
+    if not browser:
+        raise RuntimeError("Blood Browser is required for the offline fixture")
+    result = subprocess.run(
+        [
+            browser,
+            "render",
+            "--html",
+            HTML,
+            "--viewport",
+            f"{WIDTH}x{HEIGHT}",
+            "--outputs",
+            "data,screenshot",
+            "--script",
+            "document.title",
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=20,
+        check=True,
+    )
+    receipt = json.loads(result.stdout)
+    if receipt["data"] != TITLE:
+        raise ValueError("wrong title")
+    shot = receipt["screenshot"]
+    if shot["content_type"] != "image/png":
+        raise ValueError("expected PNG")
+    _check_png(base64.b64decode(shot["base64"], validate=True))
+    return {"title": receipt["data"], "png": shot["base64"]}

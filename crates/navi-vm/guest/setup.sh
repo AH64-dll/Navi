@@ -22,7 +22,7 @@ install -d -o naviworker -g naviworker -m 0700 /home/naviworker
 install -o root -g root -m 0755 "$src/navi-seed" /usr/local/sbin/navi-seed
 install -o root -g root -m 0644 "$src/navi-seed.service" "$src/navi-worker.service" /etc/systemd/system/
 
-python3 -m venv /opt/navi-venv
-/opt/navi-venv/bin/python -m pip install --disable-pip-version-check --no-cache-dir 'playwright==1.56.0'
+bash "$src/install-blood.sh" /usr/local/bin/blood-browser
+runuser -u naviworker -- /usr/local/bin/blood-browser version
 systemctl daemon-reload
 systemctl enable navi-worker.service

@@ -256,7 +256,7 @@ export function createDriverServer(
         }
 
         case "/shutdown": {
-          // Close Chromium cleanly before replying so callers know profile cookies are flushed.
+          // Close Blood Browser cleanly before replying so callers know profile cookies are flushed.
           await leaseManager.shutdown(shutdownTimeoutMs);
           sendJson(res, 200, { ok: true, shutdown: "completed" });
           httpServer.close(() => {
@@ -332,7 +332,7 @@ async function startCliServer(): Promise<void> {
   const socketPath = process.env.BROWSER_DRIVER_SOCKET?.trim() || undefined;
   const profileDir = process.env.BROWSER_PROFILE_DIR ?? "/data/profile";
   const headless = parseBoolEnv(process.env.BROWSER_HEADLESS, true);
-  const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH?.trim() || undefined;
+  const executablePath = process.env.BLOOD_BROWSER_BIN?.trim() || undefined;
   const maxReadLeases = parseIntEnv(process.env.MAX_READ_LEASES, 16);
   const shutdownTimeoutMs = parseIntEnv(process.env.SHUTDOWN_TIMEOUT_MS, DEFAULT_SHUTDOWN_TIMEOUT_MS);
 

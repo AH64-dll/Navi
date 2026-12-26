@@ -1,8 +1,8 @@
 # Navi VM for T3 OS — Linux pilot
 
-**Hardware qualification pending.** Tests covered the host provisioning sequence with simulated libvirt, real QCOW2 overlays, setup media, mutual TLS and the offline browser fixture. Mini booted a separate Linux guest under QEMU TCG. An installed T3 OS guest still needs a boot and task run on a KVM host with vsock.
+**Offline pilot verified on one Fedora host.** T3 OS Alpha 0.0.5 at 64f8339 installed in a 64 GiB file-backed QEMU/KVM disk. First boot completed. Four offline boots returned identical 640 × 360 Blood Browser screenshots through the authenticated vsock service. The first used a reviewed assignment. Two further cycles took 24.08 and 24.53 seconds with a 23-second startup wait. A fourth job completed during a storage slowdown. All four retained their receipts after reset. This covers a fixed local page and short runs only.
 
-This branch adds a T3 OS guest backend alongside the original Station workspace. It is an engineering pilot. The host UI, guest service and on-device model logins still need qualification on real hardware. No ISO, personal profile, account secrets or existing virtual disks are included.
+This branch adds a T3 OS guest backend alongside the original Station workspace. It is an engineering pilot. The host UI and on-device model logins still need qualification on real hardware. No ISO, personal profile, account secrets or existing virtual disks are included.
 
 ## First checks
 
@@ -33,7 +33,7 @@ sudo mount -o ro,nosuid,nodev,noexec /dev/disk/by-label/NAVISETUP /mnt/navi
 sudo bash /mnt/navi/setup.sh
 ~~~
 
-4. Confirm a supported Chrome or Chromium binary is available to the dedicated user. The seed service is expected to run on the next boot with a different CD. Do not store model keys in this base image. Shut down cleanly. On the host, run `./bin/navid vm seal --confirm` only after checking the installation. Sealing checks qcow2 consistency and makes the base read-only. It cannot establish that the guest is trustworthy.
+4. Check `sudo -Hu naviworker blood-browser version`. Setup downloads the Linux x64 release of Blood Browser 0.1.3 and verifies the compressed file against a pinned SHA-256 digest before installation. The worker renders literal HTML with the CLI. It has no Chrome fallback. T3 OS may separately install Chrome for its own desktop. The seed service is expected to run on the next boot with a different CD. Do not store model keys in this base image. Shut down cleanly. On the host, run `./bin/navid vm seal --confirm` only after checking the installation. Sealing checks qcow2 consistency and makes the base read-only. It cannot establish that the guest is trustworthy.
 5. Run `./bin/navid vm start` for an offline disposable overlay. After the guest boots, run `./bin/navid vm fixture`. The guest accepts one authenticated job per boot. The test renders a fixed page, checks the title, returns a screenshot and validates PNG structure on the host. This checks the artifact format, not the trustworthiness of guest claims. Review the saved screenshot. `./bin/navid vm list` shows job history without prompts.
 6. `./bin/navid vm stop` forcibly stops only the current matching UUID and name. Unsaved guest work is lost. After stopping, use `./bin/navid vm recover` to mark interrupted attempts and `./bin/navid vm reset --confirm` to discard the current overlay and per-boot credentials. The base disk, results and private local job database remain. Back up anything important before reset. Start again for another isolated job.
 
@@ -76,7 +76,7 @@ Guest text work is disabled by default. It requires a separately authorized acco
 
 ## What remains to qualify
 
-- A physical KVM install, live vsock, initial boot, console access, guest service startup, overlay reset, long-running resource and power tests, and desktop responsiveness.
+- Long-running resource and power tests, desktop responsiveness, and qualification on additional hosts.
 - Guest provider logins and production billing reconciliation, streamed cancellation, multi-VM concurrency, automatic update monitoring, GPU inference sharing, private mail approval and the full multi-day isolation pilot.
 - Default networking is off. User-mode networking is an explicit opt-in and lacks destination-specific egress filtering. The distributed configuration is unsuitable for hostile workloads or sensitive accounts.
 - The prior Anu and Agent Connector functionality remains separate. The original limitations in the [merge verification](VERIFICATION.md) still apply to live Cloudflare tunnels and native Bubblewrap sessions.
@@ -89,7 +89,7 @@ Use the fixed allocation for initial testing. On a separate test host with suffi
 
 The previous Cloud build passed 760 Rust tests across the workspace including ignored tests and 22 Python VM tests. Five generated domain definitions passed libvirt 11.0.0 schema validation. The browser test used a local socket pair with mutual TLS. ISO tests read back the generated seed and setup files. Guest provider tests used doubles. A live host planner test used the paid OpenCode Go DeepSeek V4.1 Flash profile. The new usage journal matched the provider report of 829 tokens on a live planner turn. A Tk dashboard test exercised pause and resume under Xvfb. QEMU 10.0.13 wrote and read a sector in one disposable disk, verified a fresh overlay read zeroes and confirmed the base file checksum remained unchanged. No test ran an actual KVM guest here.
 
-To repeat, build the dist binaries first. Provide Python 3.11+, pycdlib, Tk, Xvfb, qemu-img, qemu-io, Playwright, a sandbox-capable Chromium installation and OpenSSL. Use a non-root account.
+To repeat, build the dist binaries first. Provide Python 3.11+, pycdlib, Tk, Xvfb, qemu-img, qemu-io, Blood Browser on PATH and OpenSSL. Use a non-root account.
 ~~~sh
 cargo test --workspace --locked -- --include-ignored
 cd crates/navi-vm

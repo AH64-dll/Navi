@@ -9,7 +9,7 @@ navid vm mini --task TASK --confirm
 navid vm sync-pending
 ```
 
-The queue checks the project before accepting work. Omit --project-id for a standalone assignment. The same binding works with T3 fixture and text assignments using dispatch. Only Mini was exercised on a live guest here.
+The queue checks the project before accepting work. Omit --project-id for a standalone assignment. The same binding works with T3 fixture and text assignments using dispatch. The Mini link and a standalone T3 browser assignment ran on real guests.
 
 After a linked assignment completes or needs review, Station creates a zero-weight review task. The identifier is tsk-vm- followed by the assignment ID. The handoff includes only project ID, assignment ID and outcome. Check the local receipt, exit status and artifact before accepting any claim. No output goes to an agent automatically. If Station was offline, use Sync Station in the dashboard or run sync-pending after restarting it. Each batch processes up to --count entries. Use navid vm sync --task TASK for an individual retry. Both paths preserve existing task edits. Recover interrupted guest sessions before syncing. A retry never executes a job.
 
@@ -27,4 +27,4 @@ Use navid drafts list and navid drafts review ID from a private terminal. Review
 
 ## Qualification still required
 
-The local tests exercise Fedora Mini boots, independent worker cancellation, Station restart, Pi with a synthetic model, local relay restarts and browser profiles. They do not establish production readiness. Open work includes the pinned T3 OS installation and live guest service over vsock, real provider and billing reconciliation, GPU scheduling, external relay connectivity, account-backed workflows, autonomous cross-runtime delegation, hostile workload isolation and multi-day reliability. See T3OS.md for hardware and deployment limits.
+The local tests exercise Fedora Mini boots, independent worker cancellation, Station restart, Pi with a synthetic model, local relay restarts and browser profiles. They do not establish production readiness. Open work includes real provider and billing reconciliation, GPU scheduling, external relay connectivity, account-backed workflows, autonomous cross-runtime delegation, hostile workload isolation and multi-day reliability. See T3OS.md for hardware and deployment limits.
