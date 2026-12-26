@@ -32,11 +32,12 @@ impl Job {
         );
         ensure!(self.generation == generation, "generation mismatch");
         ensure!(
-            self.kind == "fixture" || self.kind == "text",
+            matches!(self.kind.as_str(), "fixture" | "text" | "python"),
             "invalid kind"
         );
         ensure!(
-            !self.goal.trim().is_empty() && self.goal.len() <= 4096,
+            !self.goal.trim().is_empty()
+                && self.goal.len() <= if self.kind == "python" { 65536 } else { 4096 },
             "invalid goal length"
         );
         ensure!(self.deadline > now, "deadline must be in the future");

@@ -33,8 +33,12 @@ def store(root):
 def enqueue(root, kind, goal):
     if kind == "fixture":
         goal = FIXTURE
-    if kind not in ("fixture", "text") or not goal.strip() or len(goal.encode()) > 4096:
-        raise ValueError("Expected fixture or a text task up to 4096 bytes")
+    if (
+        kind not in ("fixture", "text", "python")
+        or not goal.strip()
+        or len(goal.encode()) > (65536 if kind == "python" else 4096)
+    ):
+        raise ValueError("Invalid task type or size")
     tid = uuid.uuid4().hex
     now = int(time.time())
     with store(root) as db:
@@ -70,13 +74,15 @@ def recent(root, count, tid=None):
         ]
 
 
-def claim(root, tid, generation):
+def claim(root, tid, generation, software=False):
     with store(root) as db:
         row = db.execute(
             "SELECT kind,goal FROM assignments WHERE id=? AND state='queued'", (tid,)
         ).fetchone()
         if not row:
             raise ValueError("Task is not queued")
+        if (row["kind"] == "python") != software:
+            raise ValueError("Use mini for Python jobs and dispatch for T3 jobs")
         if db.execute(
             "SELECT 1 FROM assignments WHERE generation=?", (generation,)
         ).fetchone():

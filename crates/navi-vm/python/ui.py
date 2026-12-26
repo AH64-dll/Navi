@@ -1,7 +1,7 @@
 import queue
 import threading
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, simpledialog
 
 
 def format_usage(report):
@@ -18,7 +18,7 @@ def show(invoke):
     root = tk.Tk()
     root.title("Navi VM  ·  T3 OS")
     root.configure(bg="#0a192f")
-    root.geometry("890x520")
+    root.geometry("1020x540")
     root.grid_rowconfigure(2, weight=1)
     root.grid_columnconfigure(0, weight=1)
     jobs, results = queue.Queue(maxsize=1), queue.Queue()
@@ -27,7 +27,7 @@ def show(invoke):
         while True:
             cmd = jobs.get()
             try:
-                value = invoke([cmd])
+                value = invoke(cmd if isinstance(cmd, list) else [cmd])
                 if cmd in ("usage", "pause", "resume"):
                     import json
 
@@ -43,7 +43,11 @@ def show(invoke):
             import json
 
             value = invoke([cmd])
-            results.put(value if cmd == "stop" else format_usage(json.loads(value)))
+            results.put(
+                value
+                if cmd in ("stop", "stop-mini")
+                else format_usage(json.loads(value))
+            )
         except Exception as exc:
             results.put(str(exc))
 
@@ -60,11 +64,31 @@ def show(invoke):
         root.after(100, pump)
 
     def submit(cmd):
-        if cmd == "stop" and not messagebox.askyesno(
+        if cmd in ("stop", "stop-mini") and not messagebox.askyesno(
             "Confirm", "Emergency stop?", parent=root
         ):
             return
-        if cmd in ("pause", "stop"):
+        if cmd == "mini":
+            tid = simpledialog.askstring("Mini", "Queued Python task ID", parent=root)
+            if not tid:
+                return
+            try:
+                import json
+
+                task = json.loads(invoke(["queue", "--task", tid.strip()]))
+                if task["kind"] != "python" or task["state"] != "queued":
+                    raise ValueError("Expected queued Python")
+                if not messagebox.askyesno(
+                    "Run offline",
+                    "Run this queued task in a disposable Linux guest?\n" + task["id"],
+                    parent=root,
+                ):
+                    return
+                cmd = ["mini", "--task", task["id"], "--confirm"]
+            except Exception as exc:
+                results.put(str(exc))
+                return
+        if cmd in ("pause", "stop", "stop-mini"):
             threading.Thread(target=urgent, args=(cmd,), daemon=True).start()
         elif not jobs.full():
             jobs.put_nowait(cmd)
@@ -73,14 +97,18 @@ def show(invoke):
 
     bar = tk.Frame(root, bg="#0a192f")
     bar.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 0))
-    for i, cmd in enumerate(("doctor", "status", "list", "fixture", "stop")):
+    for i, cmd in enumerate(
+        ("doctor", "status", "list", "fixture", "stop", "mini", "stop-mini")
+    ):
         tk.Button(
             bar,
             text={
                 "doctor": "System check",
                 "list": "Jobs",
                 "fixture": "Browser test",
-                "stop": "Stop VM",
+                "stop": "Stop T3",
+                "mini": "Run Mini",
+                "stop-mini": "Stop Mini",
             }.get(cmd, cmd.title()),
             command=lambda c=cmd: submit(c),
             bg="#2ec4b6",

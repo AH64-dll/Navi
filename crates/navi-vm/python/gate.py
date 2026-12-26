@@ -6,7 +6,17 @@ from pathlib import Path
 
 _FLAG = ".paused"
 _BLOCKED = frozenset(
-    {"enqueue", "dispatch", "plan", "start", "fixture", "text", "configure", "install"}
+    {
+        "mini",
+        "enqueue",
+        "dispatch",
+        "plan",
+        "start",
+        "fixture",
+        "text",
+        "configure",
+        "install",
+    }
 )
 
 

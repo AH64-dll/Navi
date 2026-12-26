@@ -53,6 +53,19 @@ fn verify(job: &Job, result: &Value, dir: &Path) -> Result<Value> {
                 result,
             )?,
         ),
+        "python" => {
+            ensure!(
+                result["id"] == job.id && result["generation"] == job.generation,
+                "invalid guest identity"
+            );
+            ensure!(
+                result["exit"].is_i64()
+                    && result["kernel"].is_string()
+                    && result["output"].as_str().is_some_and(|s| s.len() <= 98304),
+                "invalid guest result"
+            );
+            ("json", serde_json::to_vec_pretty(result)?)
+        }
         "text" => {
             let text = result["text"].as_str().context("missing text")?;
             ensure!(
@@ -68,7 +81,7 @@ fn verify(job: &Job, result: &Value, dir: &Path) -> Result<Value> {
     f.write_all(&data)?;
     f.sync_all()?;
     Ok(
-        json!({"artifact":output,"verification":if ext=="png"{"title and PNG structure"}else{"text format only"}}),
+        json!({"artifact":output,"verification":if ext=="png"{"title and PNG structure"}else if ext=="json"{"guest identity and output format"}else{"text format only"}}),
     )
 }
 fn run(
@@ -76,6 +89,19 @@ fn run(
     dir: &Path,
     job: &Job,
     channel: impl FnOnce() -> Result<Box<dyn Stream>>,
+) -> Result<Value> {
+    tracked(db, dir, job, || {
+        ensure!(job.kind != "python", "Python tasks require Mini");
+        let mut stream = channel()?;
+        exchange::exchange(&mut stream, job)
+    })
+}
+
+fn tracked(
+    db: &mut Ledger,
+    dir: &Path,
+    job: &Job,
+    work: impl FnOnce() -> Result<Value>,
 ) -> Result<Value> {
     job.validate(&job.generation, now()?)?;
     ensure!(
@@ -90,15 +116,23 @@ fn run(
     let outcome = (|| {
         db.transition(&job.id, state, "starting", "connecting")?;
         state = "starting";
-        let mut stream = channel()?;
-        db.transition(&job.id, state, "running", "connected")?;
+        db.transition(&job.id, state, "running", "worker started")?;
         state = "running";
-        let result = exchange::exchange(&mut stream, job)?;
+        let result = work()?;
         db.transition(&job.id, state, "verifying", "received")?;
         state = "verifying";
         job.validate(&job.generation, now()?)?;
         let receipt = verify(job, &result, dir)?;
-        db.transition(&job.id, state, "completed", "artifact saved")?;
+        if job.kind == "python" && result["exit"].as_i64() != Some(0) {
+            db.transition(
+                &job.id,
+                state,
+                "failed",
+                "Python returned a nonzero exit code, see saved receipt",
+            )?;
+        } else {
+            db.transition(&job.id, state, "completed", "artifact saved")?;
+        }
         Ok(receipt)
     })();
     if outcome.is_err() && state != "queued" {
@@ -175,6 +209,24 @@ fn main() -> Result<()> {
             match (*cmd, rest) {
                 ("list", []) => db.list()?,
                 ("recover", []) => json!({"interrupted":db.recover()?}),
+                ("mini", []) => {
+                    let job: Job = serde_json::from_value(bounded_input(512 * 1024)?)?;
+                    ensure!(
+                        job.kind == "python"
+                            && dir.file_name().and_then(|n| n.to_str())
+                                == Some(job.generation.as_str()),
+                        "invalid software job"
+                    );
+                    tracked(&mut db, &dir, &job, || {
+                        let script = concat!(
+                            include_str!("../python/mini_image.py"),
+                            "\n",
+                            "import sys",
+                            "\nprint(json.dumps(launch(json.load(sys.stdin))))"
+                        );
+                        Ok(serde_json::from_slice(&py(script, &json!(job))?)?)
+                    })?
+                }
                 ("send", [cid]) => {
                     let generation = fs::read_to_string(dir.join("generation.txt"))?;
                     let job: Job = serde_json::from_value(input()?)?;

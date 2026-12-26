@@ -14,6 +14,7 @@ import activity
 import assignments
 import gate
 import meter
+import mini
 from machine import Machine
 from monitor import sample, usable
 from preflight import probe
@@ -58,6 +59,7 @@ def doctor():
         shutil.which("xorriso") or find_spec("pycdlib")
     )
     report["ready"] = all(report["checks"].values())
+    report["mini"] = mini.ready()
     report["resources"] = stats
     if BIN.is_file():
         report["advisory_policy"] = rust(
@@ -79,6 +81,10 @@ def commands(args):
         "command",
         choices=[
             "doctor",
+            "mini",
+            "prepare-mini",
+            "stop-mini",
+            "recover-mini",
             "status",
             "list",
             "install",
@@ -108,6 +114,7 @@ def commands(args):
         ],
     )
     parser.add_argument("--iso", type=Path)
+    parser.add_argument("--kernel", type=Path)
     parser.add_argument(
         "--allow-network",
         action="store_true",
@@ -131,16 +138,23 @@ def commands(args):
     parser.add_argument("--count", type=int, default=25, metavar="1..200")
     parser.add_argument("--task", help="exact local queue ID")
     parser.add_argument(
-        "--kind", choices=["fixture", "text"], help="assignment type for enqueue"
+        "--kind",
+        choices=["fixture", "text", "python"],
+        help="assignment type for enqueue",
     )
     opts = parser.parse_args(args)
     if opts.command in ("cancel", "dispatch") and (not opts.task or not opts.confirm):
         parser.error("use --task ID --confirm")
     if opts.command == "enqueue" and not opts.kind:
-        parser.error("specify --kind fixture or text")
+        parser.error("specify --kind fixture, python or text")
     if opts.command != "enqueue" and opts.kind:
         parser.error("--kind requires enqueue")
-    if opts.task is not None and opts.command not in ("queue", "dispatch", "cancel"):
+    if opts.task is not None and opts.command not in (
+        "queue",
+        "dispatch",
+        "cancel",
+        "mini",
+    ):
         parser.error("unexpected --task")
     if opts.daily_limit is not None and opts.command != "budget":
         parser.error("Use budget --daily-limit N")
@@ -193,6 +207,33 @@ def commands(args):
         ui.show(lambda args: json.dumps(commands(args), indent=2))
         return
     vm = Machine(ROOT)
+    if c == "prepare-mini":
+        if not opts.kernel or not opts.confirm:
+            parser.error("prepare-mini requires --kernel FILE --confirm")
+        return mini.prepare(opts.kernel)
+    if c == "stop-mini":
+        return mini.stop()
+    if c == "recover-mini":
+        return mini.recover(ROOT, rust)
+    if c == "mini":
+        if not opts.confirm:
+            parser.error(
+                "mini --confirm runs Python from stdin or a queued --task inside software Linux"
+            )
+        if opts.allow_network:
+            parser.error("Mini has no network")
+        gate.check_allowed(ROOT, c)
+        source = None if opts.task else sys.stdin.buffer.read(65537).decode("utf-8")
+        if source is not None and (not source.strip() or len(source.encode()) > 65536):
+            raise ValueError("Supply 1..65536 bytes of Python")
+        return mini.dispatch(
+            vm,
+            ROOT,
+            opts.task,
+            source,
+            opts.confirm,
+            lambda session, job, task: deliver(session, job, task, None),
+        )
     if c == "balance":
         from elastic import monitor
 
@@ -219,6 +260,8 @@ def commands(args):
     goal = ""
     if c == "text" or (c == "enqueue" and opts.kind == "text"):
         goal = sys.stdin.read(4097).strip()
+    if c == "enqueue" and opts.kind == "python":
+        goal = sys.stdin.buffer.read(65537).decode("utf-8")
     with vm.lock():
         gate.check_allowed(ROOT, c)
         if c == "enqueue":
@@ -302,15 +345,25 @@ def commands(args):
         }
         with (session / "assigned").open("x") as marker:
             marker.write(job["id"])
+    return deliver(session, job, opts.task, cid)
+
+
+def deliver(session, job, task, cid):
     # Release control lock so emergency stop remains available during a turn.
     from events import record
 
     try:
-        result = rust("send", session, cid, data=job, timeout=130)
+        if cid is None:
+            result = rust("mini", session, data=job, timeout=90)
+            evidence = json.loads((session / (job["id"] + ".json")).read_text())
+            result.update(evidence)
+            result["backend"] = "linux-tcg"
+        else:
+            result = rust("send", session, cid, data=job, timeout=130)
     except Exception:
-        if c == "dispatch":
+        if task:
             try:
-                assignments.finish(ROOT, opts.task, "review")
+                assignments.finish(ROOT, task, "review")
             except (RuntimeError, ValueError):
                 print("Reconcile queue with recover", file=sys.stderr)
         try:
@@ -326,19 +379,32 @@ def commands(args):
         except (RuntimeError, OSError, subprocess.SubprocessError):
             print("Job failed and its notice could not be recorded", file=sys.stderr)
         raise
-    if c == "dispatch":
+    if task:
         try:
-            result["assignment"] = assignments.finish(ROOT, opts.task, "completed")
+            result["assignment"] = assignments.finish(
+                ROOT, task, "completed" if result.get("exit", 0) == 0 else "review"
+            )
         except (RuntimeError, ValueError):
             result["assignment"] = {
-                "id": opts.task,
+                "id": task,
                 "message": "Check ledger before retrying",
             }
     try:
         result["notice"] = rust(
             "observe",
             ROOT,
-            data=[record(job["id"], 1, "verified_done", "artifact available")],
+            data=[
+                record(
+                    job["id"],
+                    1,
+                    "verified_done"
+                    if result.get("exit", 0) == 0
+                    else "unknown_failure",
+                    "artifact available"
+                    if result.get("exit", 0) == 0
+                    else "Python returned a nonzero exit code",
+                )
+            ],
         )[0]
     except (RuntimeError, OSError, subprocess.SubprocessError):
         result["notice"] = {
