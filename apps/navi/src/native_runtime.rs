@@ -421,61 +421,172 @@ fn run_acp_worker(args: &[String]) -> crate::Result<()> {
     Ok(())
 }
 
-fn run_pi_rpc_worker(args: &[String]) -> crate::Result<()> {
-    let executable = flag_value(args, "--executable").unwrap_or("pi").to_string();
-    let cwd = flag_value(args, "--cwd").map(PathBuf::from);
-    let prompt = flag_value(args, "--prompt").unwrap_or("").to_string();
-    let model = flag_value(args, "--model").ok_or("Pi requires an explicit provider/model")?;
-    let mut launch = navi_connectors::pi_rpc::command_for_pi(&executable, model, None)
+fn pi_session(project: &str, cwd: &Path, model: &str) -> crate::Result<Option<String>> {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+    let Some(directory) = std::env::var_os("NAVI_PI_SESSION_DIR") else {
+        return Ok(None);
+    };
+    let dir = PathBuf::from(directory);
+    if !dir.is_absolute() || project.is_empty() {
+        return Err("Pi sessions require an absolute private directory and project".into());
+    }
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
         .map_err(|e| e.to_string())?;
+    let meta = dir.symlink_metadata().map_err(|e| e.to_string())?;
+    if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
+        return Err("Expected private Pi session directory".into());
+    }
+    let key = serde_json::to_vec(&(project, cwd, model)).map_err(|e| e.to_string())?;
+    let name: String = Sha256::digest(key)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let path = dir.join(format!("{name}.jsonl"));
+    let file = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file()
+        || meta.uid() != unsafe { libc::geteuid() }
+        || meta.mode() & 0o077 != 0
+        || meta.nlink() != 1
+    {
+        return Err("Expected private Pi session file".into());
+    }
+    Ok(Some(
+        path.into_os_string()
+            .into_string()
+            .map_err(|_| "Invalid session path")?,
+    ))
+}
+
+fn run_pi_rpc_worker(args: &[String]) -> crate::Result<()> {
+    let mut executable = "pi".to_owned();
+    let mut cwd = None;
+    let mut prompt = "";
+    let mut model = None;
+    let mut paths = Vec::new();
+    let mut timeout_ms = 180_000u64;
+    let mut pairs = args.chunks_exact(2);
+    for pair in pairs.by_ref() {
+        match pair[0].as_str() {
+            "--executable" => executable = pair[1].clone(),
+            "--cwd" => cwd = Some(PathBuf::from(&pair[1])),
+            "--prompt" => prompt = &pair[1],
+            "--model" => model = Some(pair[1].as_str()),
+            "--attachment" => paths.push(pair[1].clone()),
+            "--timeout-ms" => {
+                timeout_ms = pair[1]
+                    .parse::<u64>()
+                    .map_err(|_| "Invalid Pi deadline")?
+                    .min(180_000)
+            }
+            _ => return Err("Unknown Pi worker option".into()),
+        }
+    }
+    if !pairs.remainder().is_empty() {
+        return Err("Missing Pi worker option value".into());
+    }
+    let prompt = crate::attachment_snapshots::browser_prompt(prompt, &paths).inspect_err(|_| {
+        println!("{}", json!({"type":"error","text":"Pi requires a valid small UTF-8 text attachment and bounded prompt"}));
+    })?;
+    let model = model.ok_or("Pi requires an explicit provider/model")?;
+    let managed = std::env::var("NAVI_PI_MANAGED").as_deref() == Ok("1");
+    let session = if managed {
+        let project = std::env::var("NAVI_PI_PROJECT_ID").map_err(|_| "Missing Pi project")?;
+        pi_session(
+            &project,
+            cwd.as_deref().ok_or("Missing Pi directory")?,
+            model,
+        )?
+    } else {
+        None
+    };
+    let mut launch =
+        navi_connectors::pi_rpc::command_for_pi(&executable, model, session.as_deref())
+            .map_err(|e| e.to_string())?;
+    // The managed input pipe carries only cancellation. EOF means the owner exited.
+    let cancelled = || {
+        if !managed {
+            return false;
+        }
+        let mut input = libc::pollfd {
+            fd: libc::STDIN_FILENO,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        unsafe { libc::poll(&mut input, 1, 0) > 0 }
+    };
     launch.remove(0);
+    launch.push("--no-mcp".into());
     let cfg = navi_connectors::pi_rpc_runner::PiRpcRunConfig {
         executable,
         args: launch,
+        timeout_ms,
         cwd,
         prompt,
         ..navi_connectors::pi_rpc_runner::PiRpcRunConfig::default()
     };
-    let outcome = navi_connectors::pi_rpc_runner::run_pi_rpc_turn(&cfg, &mut |ev| {
-        use navi_connectors::pi_rpc::PiEvent;
-        let line = match ev {
-            PiEvent::TextDelta { delta, .. } => json!({"type": "delta", "text": delta}),
-            PiEvent::ThinkingDelta { delta, .. } => json!({"type": "thinking", "text": delta}),
-            PiEvent::ToolExecutionStart {
-                tool_call_id,
-                tool_name,
-                arguments,
-            } => json!({
-                "type": "tool_start",
-                "id": tool_call_id,
-                "tool": tool_name,
-                "arguments": arguments,
-            }),
-            PiEvent::ToolExecutionEnd {
-                tool_call_id,
-                tool_name,
-                result,
-                is_error,
-            } => json!({
-                "type": "tool_end",
-                "id": tool_call_id,
-                "tool": tool_name,
-                "result": result,
-                "is_error": is_error,
-            }),
-            PiEvent::AgentEnd { messages } => {
-                json!({"type": "agent_end", "messages": messages.len()})
-            }
-        };
-        println!("{line}");
-    })
+    let outcome = navi_connectors::pi_rpc_runner::run_pi_rpc_turn_until(
+        &cfg,
+        &mut |ev| {
+            use navi_connectors::pi_rpc::PiEvent;
+            let line = match ev {
+                PiEvent::TextDelta { delta, .. } => json!({"type": "delta", "text": delta}),
+                PiEvent::ThinkingDelta { delta, .. } => json!({"type": "thinking", "text": delta}),
+                PiEvent::ToolExecutionStart {
+                    tool_call_id,
+                    tool_name,
+                    arguments,
+                } => json!({
+                    "type": "tool_start",
+                    "id": tool_call_id,
+                    "tool": tool_name,
+                    "arguments": arguments,
+                }),
+                PiEvent::ToolExecutionEnd {
+                    tool_call_id,
+                    tool_name,
+                    result,
+                    is_error,
+                } => json!({
+                    "type": "tool_end",
+                    "id": tool_call_id,
+                    "tool": tool_name,
+                    "result": result,
+                    "is_error": is_error,
+                }),
+                PiEvent::AgentEnd { messages } => {
+                    json!({"type": "agent_end", "messages": messages.len()})
+                }
+            };
+            println!("{line}");
+        },
+        &cancelled,
+    )
     .map_err(|e| e.to_string())?;
+    if outcome.exit_code != 0 || outcome.reply_text.trim().is_empty() {
+        return Err("Pi exited without a successful answer".into());
+    }
     println!(
         "{}",
         json!({
             "type": "done",
             "text": outcome.reply_text,
             "thinking": outcome.thinking_text,
+            "usage": outcome.usage,
+            "actual_model": outcome.actual_model,
+            "finish": if outcome.truncated {"length"} else {"stop"},
+            "truncated": outcome.truncated,
+            "warnings": if outcome.truncated {vec!["Pi answer is incomplete due to the model limit"]} else {vec![]},
             "exit_code": outcome.exit_code,
         })
     );

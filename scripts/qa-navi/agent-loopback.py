@@ -23,6 +23,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.last_messages = payload.get("messages", [])
         model = payload.get("model")
         self.server.seen.append([self.path, model])
         if model not in ("fake", "navi-local") or self.path not in (
@@ -101,7 +102,83 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b"data: [DONE]\n\n")
 
 
-def station_pi(navid, env, cwd, exe, model):
+def guest_roundtrip(navid, env, cwd, call, project, server):
+    """The test supervisor dispatches a fixed, reviewed program. No generated code."""
+    import uuid
+
+    # The isolated Station must never administer a VM. The host test process
+    # runs the packaged VM CLI separately, with its own empty home.
+    blocked = subprocess.run(
+        [navid, "vm", "doctor"],
+        env=env,
+        cwd=cwd,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert blocked.returncode != 0 and "unavailable inside a sandbox" in blocked.stderr
+    host = tempfile.TemporaryDirectory()
+    host_env = {"HOME": host.name, "LANG": "C.UTF-8", "PATH": os.environ["PATH"]}
+    host_cli = os.environ.get("NAVI_TEST_HOST_CLI", navid)
+    base = Path.home() / ".local/share/navi/mini"
+    mini = Path(host.name) / ".local/share/navi/mini"
+    mini.mkdir(mode=0o700, parents=True)
+    for part in ("vmlinuz", "base.cpio", "runtime"):
+        if (base / part).exists():
+            (mini / part).symlink_to(base / part)
+
+    def vm(*args, payload=""):
+        proc = subprocess.run(
+            [host_cli, "vm", *args],
+            cwd=host.name,
+            env=host_env,
+            input=payload,
+            capture_output=True,
+            text=True,
+            timeout=100,
+            check=True,
+        )
+        return json.loads(proc.stdout)
+
+    if not vm("doctor")["mini"]["ready"]:
+        raise RuntimeError("Mini runtime is unavailable")
+    key = uuid.uuid4().hex
+    source = f"import os\nassert os.getuid()==65534\nprint('receipt-{key}',os.uname().release)"
+    task = vm("enqueue", "--kind", "python", payload=source)["id"]
+    assert vm("queue", "--task", task)["state"] == "queued"
+    result = vm("mini", "--task", task, "--confirm")
+    assert result["exit"] == 0 and result["assignment"]["state"] == "completed"
+    assert result["notice"]["action"] == "template_notice"
+    assert Path(result["artifact"]).is_file()
+    assert result["output"].strip() == f"receipt-{key} " + result["kernel"]
+    assert vm("list")[result["generation"]][0]["state"] == "completed"
+    assert key not in json.dumps(server.last_messages)
+    answer = call(
+        "command",
+        project_id=project["id"],
+        harness="pi",
+        text="Please acknowledge this verified guest receipt for task "
+        + task
+        + " "
+        + result["output"].strip(),
+    )["reply"]
+    assert answer["source"] == "pi-rpc" and answer["text"].strip() == ANSWER
+    assert any(
+        m.get("role") == "user"
+        and task in str(m)
+        and result["output"].strip() in str(m)
+        for m in server.last_messages
+    )
+    assert not call("status")["busy"] and vm("usage")["attempts"] == 0
+    host.cleanup()
+    print(
+        "PASS test-supervised Station to Mini to Station, unique receipt reached Pi, idle, no planner calls",
+        flush=True,
+    )
+
+
+def station_pi(navid, env, cwd, exe, model, guest_server=None):
     import socket
     import time
 
@@ -156,6 +233,8 @@ def station_pi(navid, env, cwd, exe, model):
             )
             assert not call("status")["busy"]
             print("PASS Pi station RPC and idle state")
+            if guest_server is not None:
+                guest_roundtrip(navid, env, cwd, call, project, guest_server)
             reply = call(
                 "command",
                 project_id=project["id"],
@@ -177,6 +256,9 @@ def station_pi(navid, env, cwd, exe, model):
 
 
 def check(client, navid):
+    with_mini = client == "pi-mini"
+    if with_mini:
+        client = "pi"
     exe = shutil.which(client)
     if not exe:
         raise FileNotFoundError(client)
@@ -294,7 +376,7 @@ requires_openai_auth=false
                 reply = json.loads(p.stdout.splitlines()[-1])["text"]
                 assert server.seen
                 before = len(server.seen)
-                station_pi(navid, env, cwd, exe, model)
+                station_pi(navid, env, cwd, exe, model, server if with_mini else None)
                 assert len(server.seen) > before
             else:
                 from unittest.mock import patch

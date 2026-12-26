@@ -26,7 +26,7 @@ use crate::acp::{
 /// Time granted to the agent to exit after its stdin closes before it is killed.
 const MAX_FRAME: usize = 256 * 1024;
 const MAX_RECEIVED: usize = 8 * 1024 * 1024;
-const MAX_DEFERRED: usize = 16;
+
 
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(100);
 
@@ -162,7 +162,7 @@ fn perform_turn(
         normalizer: AcpUpdateNormalizer::new(),
         updates: Vec::new(),
         reply_text: String::new(),
-        deferred: Vec::new(),
+        active_session: None,
         auto_approve_read_only: cfg.auto_approve_read_only,
         on_update,
     };
@@ -177,7 +177,11 @@ fn perform_turn(
     })?;
 
     let prompt = build_session_prompt_request(3_u64, &session_id, &cfg.prompt);
-    let _prompt_result = session.request(prompt)?;
+    session.active_session = Some(session_id.clone());
+    let result = session.request(prompt)?;
+    if result.get("stopReason").and_then(Value::as_str) != Some("end_turn") {
+        return Err(NaviError::Protocol("ACP turn incomplete".into()));
+    }
 
     Ok((session_id, session.reply_text, session.updates))
 }
@@ -191,7 +195,7 @@ struct AcpSession<'a> {
     normalizer: AcpUpdateNormalizer,
     updates: Vec<AcpUpdateEvent>,
     reply_text: String,
-    deferred: Vec<AcpJsonRpcResponse>,
+    active_session: Option<String>,
     auto_approve_read_only: bool,
     on_update: &'a mut dyn FnMut(&AcpUpdateEvent),
 }
@@ -206,23 +210,15 @@ impl AcpSession<'_> {
         let line = request.to_line()?;
         self.send_line(&line)?;
 
-        if let Some(index) = self.deferred.iter().position(|reply| reply.id == id) {
-            let reply = self.deferred.remove(index);
-            return reply.into_result();
-        }
-
         loop {
             let line = self.next_line()?;
             match parse_acp_line(&line) {
                 Ok(AcpJsonRpcMessage::Response(reply)) if reply.id == id => {
                     return reply.into_result();
                 }
-                Ok(AcpJsonRpcMessage::Response(reply)) => {
-                    if self.deferred.len() >= MAX_DEFERRED {
-                        return Err(NaviError::Protocol("Too many outstanding ACP responses".into()));
-                    }
-                    self.deferred.push(reply);
-                }
+                // Requests are strictly sequential. A response to a future request
+                // must never be reused to complete that request.
+                Ok(AcpJsonRpcMessage::Response(_)) => continue,
                 Ok(AcpJsonRpcMessage::Notification(notification)) => {
                     self.handle_notification(&notification);
                 }
@@ -265,7 +261,10 @@ impl AcpSession<'_> {
 
     /// Normalizes a `session/update` notification and notifies the caller.
     fn handle_notification(&mut self, notification: &AcpJsonRpcRequest) {
-        if notification.method != "session/update" {
+        if notification.method != "session/update"
+            || self.active_session.is_none()
+            || notification.params.get("sessionId").and_then(Value::as_str) != self.active_session.as_deref()
+        {
             return;
         }
         let events = self
@@ -289,7 +288,11 @@ impl AcpSession<'_> {
         let reply = if request.method == "session/request_permission" {
             let options = parse_permission_options(&request.params);
             let tool_call = request.params.get("toolCall");
-            let decision = if self.auto_approve_read_only && is_read_only_tool_call(tool_call) {
+            let decision = if self.auto_approve_read_only
+                && self.active_session.is_some()
+                && request.params.get("sessionId").and_then(Value::as_str) == self.active_session.as_deref()
+                && is_read_only_tool_call(tool_call)
+            {
                 AcpPermissionDecision::Allow
             } else {
                 AcpPermissionDecision::Deny
@@ -385,8 +388,8 @@ while IFS= read -r line; do
       printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-mock"}}'
       ;;
     *'"method":"session/prompt"'*)
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"Hello "}}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"world"}}}}'
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-mock","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"Hello "}}}}'
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-mock","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"world"}}}}'
       printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
       ;;
   esac
@@ -403,7 +406,7 @@ while IFS= read -r line; do
       printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-perm"}}'
       ;;
     *'"method":"session/prompt"'*)
-      printf '%s\n' '{"jsonrpc":"2.0","id":77,"method":"session/request_permission","params":{"toolCall":{"kind":"TOOL_KIND","title":"TOOL_TITLE"},"options":TOOL_OPTIONS}}'
+      printf '%s\n' '{"jsonrpc":"2.0","id":77,"method":"session/request_permission","params":{"sessionId":"sess-perm","toolCall":{"kind":"TOOL_KIND","title":"TOOL_TITLE"},"options":TOOL_OPTIONS}}'
       IFS= read -r perm_reply
       case "$perm_reply" in
         *'"id":77'*'"optionId":"allow-1"'*) text="approved" ;;
@@ -411,7 +414,7 @@ while IFS= read -r line; do
         *'"id":77'*) text="denied" ;;
         *) text="bad-id" ;;
       esac
-      printf '{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"%s"}}}}\n' "$text"
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-perm","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"%s"}}}}\n' "$text"
       printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
       ;;
   esac
@@ -442,6 +445,34 @@ done
     }
 
     const BOTH_OPTIONS: &str = r#"[{"optionId":"allow-1","kind":"allow_once"},{"optionId":"reject-1","kind":"reject_once"}]"#;
+
+    #[test]
+    fn ignores_cross_session_and_unscoped_chunks() {
+        for replacement in [r#""sessionId":"other","#, ""] {
+            let script = BASIC_SCRIPT.replacen(r#""sessionId":"sess-mock","#, replacement, 1);
+            let outcome = run(&script, 5000, false).unwrap();
+            assert_eq!(outcome.reply_text, "world");
+        }
+    }
+
+    #[test]
+    fn incomplete_turn_and_premature_success_never_report_done() {
+        for reason in ["cancelled", "max_tokens", "refusal"] {
+            let script = BASIC_SCRIPT.replace("end_turn", reason).replace(
+                r#""id":1,"result":{}}"#,
+                r#""id":1,"result":{}}'
+      printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#,
+            );
+            assert!(matches!(run(&script, 5000, false), Err(NaviError::Protocol(_))));
+        }
+    }
+
+    #[test]
+    fn never_auto_approve_another_sessions_permission() {
+        let script = permission_script("read", "Read file", BOTH_OPTIONS)
+            .replacen(r#""sessionId":"sess-perm","toolCall""#,r#""sessionId":"other","toolCall""#,1);
+        assert_eq!(run(&script, 5000, true).unwrap().reply_text, "denied");
+    }
 
     #[test]
     fn normal_turn_collects_reply_updates_and_exit_code() {
@@ -505,14 +536,14 @@ while IFS= read -r line; do
     *'"method":"initialize"'*)
       printf '%s\n' 'not json'
       printf '%s\n' '[1,2,3]'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"unknown_kind"}}}'
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-perm","update":{"sessionUpdate":"unknown_kind"}}}'
       printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{}}'
       ;;
     *'"method":"session/new"'*)
       printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-noisy"}}'
       ;;
     *'"method":"session/prompt"'*)
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"quiet"}}}}'
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-noisy","update":{"sessionUpdate":"agent_message_chunk","content":{"text":"quiet"}}}}'
       printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
       ;;
   esac
@@ -570,8 +601,8 @@ while IFS= read -r line; do
       printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-tool"}}'
       ;;
     *'"method":"session/prompt"'*)
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Read file","rawInput":{"path":"a.txt"}}}}'
-      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed","content":[{"content":{"text":"ok"}}]}}}'
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-tool","update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Read file","rawInput":{"path":"a.txt"}}}}'
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-tool","update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed","content":[{"content":{"text":"ok"}}]}}}'
       printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
       ;;
   esac

@@ -2409,7 +2409,7 @@ impl App {
         result
     }
 
-    /// Run one bounded, tool-free turn against Pi's native JSONL RPC via `workers/pi_rpc.py`.
+    /// Run one bounded, tool-free turn against Pi's native JSONL RPC via the native worker.
     fn converse_pi(&self, text: &str, turn: &AssistantTurn, generation: u64) -> Result<Value> {
         let model = std::env::var("NAVI_PI_MODEL")
             .map_err(|_| "Select a Pi provider/model with NAVI_PI_MODEL before starting Pi")?;
@@ -2430,11 +2430,9 @@ impl App {
             .arg(&turn.path)
             .arg("--prompt")
             .arg(&prompt);
+        command.env("NAVI_PI_MANAGED", "1").env("NAVI_PI_PROJECT_ID", &turn.id);
         for attachment in &turn.attachments.paths {
             command.arg("--attachment").arg(attachment);
-        }
-        if let Ok(directory) = std::env::var("NAVI_PI_SESSION_DIR") {
-            command.arg("--session-dir").arg(directory);
         }
         let mut child = command
             .env("NAVI_RUNTIME_DIR", &self.runtime)

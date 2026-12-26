@@ -63,6 +63,9 @@ pub struct PiRpcTurnOutcome {
     pub thinking_text: String,
     pub events: Vec<PiEvent>,
     pub exit_code: i32,
+    pub truncated: bool,
+    pub usage: Option<Value>,
+    pub actual_model: Option<Value>,
 }
 
 /// Runs one Pi RPC turn in a child process and reports every parsed event.
@@ -74,11 +77,42 @@ pub fn run_pi_rpc_turn(
     cfg: &PiRpcRunConfig,
     on_event: &mut dyn FnMut(&PiEvent),
 ) -> NaviResult<PiRpcTurnOutcome> {
+    run_pi_rpc_turn_until(cfg, on_event, &|| false)
+}
+
+/// The owner can interrupt a provider even while it is silent or blocked on input.
+pub fn run_pi_rpc_turn_until(
+    cfg: &PiRpcRunConfig,
+    on_event: &mut dyn FnMut(&PiEvent),
+    cancelled: &dyn Fn() -> bool,
+) -> NaviResult<PiRpcTurnOutcome> {
     validate_config(cfg)?;
     let command = pi_rpc::build_prompt(PROMPT_ID, &cfg.prompt)?;
     let prompt_bytes = pi_rpc::encode_line(&command)?;
 
     let mut spawn = Command::new(&cfg.executable);
+    // Pi uses its own account configuration. Do not pass Station's secrets or
+    // other providers' credentials across the process boundary.
+    spawn.env_clear();
+    for key in [
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "LANG",
+        "LC_ALL",
+        "TERM",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_RUNTIME_DIR",
+        "PI_CODING_AGENT_DIR",
+        "PI_OFFLINE",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            spawn.env(key, value);
+        }
+    }
     spawn
         .args(cfg.args.iter())
         .stdin(Stdio::piped())
@@ -98,8 +132,18 @@ pub fn run_pi_rpc_turn(
         ))
     })?;
 
-    match drive_turn(&mut child, cfg, &prompt_bytes, deadline, on_event) {
+    match drive_turn(
+        &mut child,
+        cfg,
+        &prompt_bytes,
+        deadline,
+        on_event,
+        cancelled,
+    ) {
         Ok((state, status)) => Ok(PiRpcTurnOutcome {
+            truncated: state.truncated,
+            usage: state.usage,
+            actual_model: state.actual_model,
             reply_text: state.reply_text,
             thinking_text: state.thinking_text,
             events: state.events,
@@ -143,6 +187,9 @@ fn validate_config(cfg: &PiRpcRunConfig) -> NaviResult<()> {
 /// Everything collected while frames stream, before the exit status is known.
 #[derive(Debug, Default)]
 struct TurnState {
+    usage: Option<Value>,
+    actual_model: Option<Value>,
+    truncated: bool,
     reply_text: String,
     thinking_text: String,
     events: Vec<PiEvent>,
@@ -161,6 +208,7 @@ fn drive_turn(
     prompt_bytes: &[u8],
     deadline: Instant,
     on_event: &mut dyn FnMut(&PiEvent),
+    cancelled: &dyn Fn() -> bool,
 ) -> NaviResult<(TurnState, ExitStatus)> {
     let mut stdin = child
         .stdin
@@ -212,12 +260,14 @@ fn drive_turn(
         }
     });
 
-    match write_rx.recv_timeout(remaining_until(deadline)?) {
-        Ok(Ok(())) => {}
-        Ok(Err(err)) => return Err(err),
-        Err(RecvTimeoutError::Timeout) => return Err(NaviError::Timeout(TURN_TIMED_OUT.into())),
-        Err(RecvTimeoutError::Disconnected) => {
-            return Err(NaviError::Internal("Pi writer thread stopped".into()));
+    loop {
+        match write_rx.recv_timeout(next_poll(deadline, cancelled)?) {
+            Ok(Ok(())) => break,
+            Ok(Err(err)) => return Err(err),
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(NaviError::Internal("Pi writer thread stopped".into()));
+            }
         }
     }
     let input_guard = writer
@@ -226,10 +276,31 @@ fn drive_turn(
 
     let mut state = TurnState::default();
     loop {
-        match frame_rx.recv_timeout(remaining_until(deadline)?) {
+        match frame_rx.recv_timeout(next_poll(deadline, cancelled)?) {
             Ok(ReaderMessage::Frame(frame)) => {
                 if pi_rpc::response_for(&frame, PROMPT_ID)? == Some(false) {
                     return Err(NaviError::Protocol(PROMPT_REJECTED.into()));
+                }
+                if frame["type"] == "auto_retry_start" {
+                    return Err(NaviError::Provider(
+                        "Pi requested an automatic retry".into(),
+                    ));
+                }
+                if frame["type"] == "message_end" && frame["message"]["role"] == "assistant" {
+                    let message = &frame["message"];
+                    let text = pi_rpc::assistant_answer(message, DEFAULT_MAX_BYTES)?;
+                    state.usage = pi_rpc::token_usage(&message["usage"]);
+                    if let (Some(provider), Some(model)) =
+                        (message["provider"].as_str(), message["model"].as_str())
+                    {
+                        state.actual_model =
+                            Some(serde_json::json!({"providerID":provider,"id":model}));
+                    }
+                    if !text.is_empty() {
+                        state.reply_text = text;
+                    }
+                    state.truncated =
+                        message["stopReason"] == "length" || message["stop_reason"] == "length";
                 }
                 if let Some(event) = pi_rpc::parse_event(&frame)? {
                     let settled = matches!(&event, PiEvent::AgentEnd { .. });
@@ -241,9 +312,7 @@ fn drive_turn(
             }
             Ok(ReaderMessage::Error(err)) => return Err(err),
             Ok(ReaderMessage::Eof) => return Err(NaviError::Protocol(CLOSED_EARLY.into())),
-            Err(RecvTimeoutError::Timeout) => {
-                return Err(NaviError::Timeout(TURN_TIMED_OUT.into()));
-            }
+            Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => {
                 return Err(NaviError::Internal("Pi reader thread stopped".into()));
             }
@@ -251,7 +320,7 @@ fn drive_turn(
     }
 
     drop(input_guard);
-    let status = wait_for_exit(child, deadline)?;
+    let status = wait_for_exit(child, deadline, cancelled)?;
     if drain_to_eof(&frame_rx, deadline) {
         let _ = reader.join();
     }
@@ -267,7 +336,18 @@ fn remaining_until(deadline: Instant) -> NaviResult<Duration> {
     }
 }
 
-fn wait_for_exit(child: &mut Child, deadline: Instant) -> NaviResult<ExitStatus> {
+fn next_poll(deadline: Instant, cancelled: &dyn Fn() -> bool) -> NaviResult<Duration> {
+    if cancelled() {
+        return Err(NaviError::Protocol("Pi turn cancelled".into()));
+    }
+    Ok(remaining_until(deadline)?.min(Duration::from_millis(40)))
+}
+
+fn wait_for_exit(
+    child: &mut Child,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+) -> NaviResult<ExitStatus> {
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(status);
@@ -277,6 +357,7 @@ fn wait_for_exit(child: &mut Child, deadline: Instant) -> NaviResult<ExitStatus>
                 "Pi did not exit after the turn settled".into(),
             ));
         }
+        next_poll(deadline, cancelled)?;
         thread::sleep(POLL_INTERVAL);
     }
 }
