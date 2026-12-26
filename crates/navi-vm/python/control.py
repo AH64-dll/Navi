@@ -10,6 +10,8 @@ import time
 import uuid
 from pathlib import Path
 
+import gate
+import meter
 from machine import Machine
 from monitor import sample, usable
 from preflight import probe
@@ -62,6 +64,13 @@ def doctor():
     return report
 
 
+def read_event():
+    raw = sys.stdin.buffer.read(8193)
+    if len(raw) > 8192:
+        raise ValueError("event exceeds 8192 bytes")
+    return json.loads(raw)
+
+
 def commands(args):
     parser = argparse.ArgumentParser(prog="navid vm")
     parser.add_argument(
@@ -83,6 +92,9 @@ def commands(args):
             "dashboard",
             "event",
             "providers",
+            "pause",
+            "resume",
+            "usage",
             "plan",
         ],
     )
@@ -107,13 +119,33 @@ def commands(args):
         from profile_status import profile_status
 
         return profile_status()
+    if c in ("usage", "pause", "resume"):
+        vm = Machine(ROOT)
+        with vm.lock():
+            if c != "usage":
+                gate.set_paused(ROOT, c == "pause")
+            return dict(meter.report(ROOT), limit=20, paused=gate.paused(ROOT))
     if c == "plan":
         if not opts.confirm:
             parser.error("plan --confirm uses one paid Go planner turn when required")
         from decisions import plan
 
-        e = rust("event", ROOT, "20", data=json.loads(sys.stdin.buffer.read(8192)))
-        return plan(e["request"]) if e["action"] == "planner" else e
+        vm = Machine(ROOT)
+        gate.check_allowed(ROOT, c)
+        event = read_event()
+        with vm.lock():
+            gate.check_allowed(ROOT, c)
+            e = rust("event", ROOT, "20", data=event)
+            if e["action"] != "planner":
+                return e
+            attempt = meter.begin(ROOT)
+        try:
+            answer = plan(e["request"])
+        except Exception:
+            meter.finish(ROOT, attempt, None, False)
+            raise
+        meter.finish(ROOT, attempt, answer.get("usage"), True)
+        return answer
     if c == "doctor":
         return doctor()
     if c == "dashboard":
@@ -130,7 +162,7 @@ def commands(args):
         with vm.lock():
             return {"stopped": vm.stop()}
     if c == "event":
-        return rust("event", ROOT, "20", data=json.loads(sys.stdin.buffer.read(8192)))
+        return rust("event", ROOT, "20", data=read_event())
     if c == "list":
         return {
             d.name: rust("list", d)
@@ -140,12 +172,15 @@ def commands(args):
             and not d.is_symlink()
             and (d / "jobs.sqlite").exists()
         }
+    gate.check_allowed(ROOT, c)
     if c == "text":
         goal = sys.stdin.read(4097).strip()
     with vm.lock():
+        gate.check_allowed(ROOT, c)
         if c == "status":
             return {
                 "running": vm.status(),
+                "paused": gate.paused(ROOT),
                 "base": vm.base.exists(),
                 "active": vm.active.exists(),
             }

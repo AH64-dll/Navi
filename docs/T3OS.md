@@ -31,6 +31,12 @@ sudo bash /mnt/navi/setup.sh
 5. Run `./bin/navid vm start` for an offline disposable overlay. After the guest boots, run `./bin/navid vm fixture`. The guest accepts one authenticated job per boot. The test renders a fixed page, checks the title, returns a screenshot and validates PNG structure on the host. This checks the artifact format, not the trustworthiness of guest claims. Review the saved screenshot. `./bin/navid vm list` shows job history without prompts.
 6. `./bin/navid vm stop` forcibly stops only the current matching UUID and name. Unsaved guest work is lost. After stopping, use `./bin/navid vm recover` to mark interrupted attempts and `./bin/navid vm reset --confirm` to discard the current overlay and per-boot credentials. The base disk, results and private local job database remain. Back up anything important before reset. Start again for another isolated job.
 
+## Pause and usage
+
+Run `./bin/navid vm pause` to stop admitting new VM installations, configuration, starts, jobs and paid plans across sessions. In-flight operations may finish. Use `./bin/navid vm stop` for a forced shutdown of the owned guest, which can lose unsaved changes. Pause leaves the status, event router, reset and stop controls available. Resume with `./bin/navid vm resume`. The dashboard provides the same pause and resume commands.
+
+Use `./bin/navid vm usage` to view today's UTC planner reservations, local attempts, successes, unresolved attempts and known tokens. A local attempt starts before provider setup and may fail before contacting the provider. An interrupted client can leave an unresolved record. Completed attempts without usable token counts are listed separately. The journal records no prompts and has no historical token data from earlier builds. The separate event database includes reasons, so keep them free of sensitive information. Guest calls and independent OpenCode sessions are outside this meter. For actual charges use your provider statement.
+
 ## Model and event control
 
 The paid planner requires OpenCode CLI and an owner-only Go profile. In this Cloud workspace the dedicated profile is already configured. A new machine must use its own provider-managed credentials. There is no subscription in the release. The `providers` command reports presence and file permissions only. No account verification happens on startup.
@@ -57,11 +63,12 @@ Use the fixed allocation for initial testing. On a separate test host with suffi
 
 ## Test evidence
 
-The Cloud build passed 760 Rust tests across the workspace including ignored tests and 15 Python VM tests. Five generated domain definitions passed libvirt 11.0.0 schema validation. The browser test used a local socket pair with mutual TLS. ISO tests read back the generated seed and setup files. Guest provider tests used doubles. A live host planner test used the paid OpenCode Go DeepSeek V4.1 Flash profile. No test ran an actual KVM guest here.
+The Cloud build passed 760 Rust tests across the workspace including ignored tests and 22 Python VM tests. Five generated domain definitions passed libvirt 11.0.0 schema validation. The browser test used a local socket pair with mutual TLS. ISO tests read back the generated seed and setup files. Guest provider tests used doubles. A live host planner test used the paid OpenCode Go DeepSeek V4.1 Flash profile. The new usage journal matched the provider report of 829 tokens on a live planner turn. A Tk dashboard test exercised pause and resume under Xvfb. QEMU 10.0.13 wrote and read a sector in one disposable disk, verified a fresh overlay read zeroes and confirmed the base file checksum remained unchanged. No test ran an actual KVM guest here.
 
-To repeat, build the dist binaries first. Provide Python 3.11+, pycdlib, Playwright, a sandbox-capable Chromium installation and OpenSSL. Use a non-root account.
+To repeat, build the dist binaries first. Provide Python 3.11+, pycdlib, Tk, Xvfb, qemu-img, qemu-io, Playwright, a sandbox-capable Chromium installation and OpenSSL. Use a non-root account.
 ~~~sh
 cargo test --workspace --locked -- --include-ignored
 cd crates/navi-vm
 PYTHONPATH=python python3 -B -m unittest discover -s tests -v
+PYTHONPATH=python xvfb-run -a python3 -B tests/dashboard_smoke.py
 ~~~
