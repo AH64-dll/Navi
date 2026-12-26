@@ -6,6 +6,8 @@ The [T3 OS guest pilot](docs/T3OS.md) adds an optional KVM backend. Start with `
 
 Navi Station and Navi Connect share one Rust workspace. Launch Station for desktop work. Open Connect for personal chat, friends, channels, routines, memory and the vault. Connect runs independently, so the desktop daemon can stay small and work offline.
 
+See [orchestration](docs/ORCHESTRATION.md) for reviewed batches, local GPU inference, Mini slots and planner usage checks.
+
 ## Start the Linux build
 
 On x86-64 Linux with glibc 2.39 or newer, extract the archive and keep the folder in place. From that folder you can try Connect immediately.

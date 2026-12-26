@@ -9,9 +9,11 @@ import time
 import xml.etree.ElementTree as ET
 
 import control
+import monitor
 
 
 def cycle(vm, delay):
+    monitor.check_automated_io()
     started = time.monotonic()
     uid = control.commands(["start"])["uuid"]
     try:
@@ -19,6 +21,7 @@ def cycle(vm, delay):
         if xml.find("devices/interface") is not None:
             raise RuntimeError("unexpected network interface")
         time.sleep(delay)
+        monitor.check_automated_io()
         result = control.commands(["fixture"], expected_boot=uid)
         artifact = Path(result["artifact"])
         if artifact.suffix != ".png" or artifact.parent != vm.session():

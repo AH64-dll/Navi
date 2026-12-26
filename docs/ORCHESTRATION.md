@@ -25,6 +25,36 @@ For Pi 0.87.1 set NAVI_PI_CLI=0.87.1 before launching Station or the Pi worker. 
 
 Use navid drafts list and navid drafts review ID from a private terminal. Review the complete message, including recipients and headers. To export exactly those bytes, run navid drafts export ID --confirm DIGEST FILE.eml with the displayed SHA-256 digest and a new filename. Existing files and changed drafts are rejected. The file contains private plaintext. Export does not open a mail client, authenticate, or send. The digest binds the export to content and does not prove a person read it.
 
+## Reviewed batches and host GPU inference
+
+Review each queued assignment with `navid vm queue --task ID`. A batch takes up to 32 distinct IDs and runs only that list, in order. A failure stops the batch. Check the queue before selecting any remaining work. There is no automatic replay or forwarding of a worker's output to another worker.
+
+```sh
+navid vm batch --task TEXT_ID --task PYTHON_ID --task FIXTURE_ID --model /absolute/path/to/trusted.gguf --confirm
+```
+
+Python runs in Mini. The browser fixture starts a fresh offline T3 overlay, waits 45 seconds and checks the boot identity before dispatch, stop and reset. The batch discards only a successful fixture overlay. It retains failed overlays for inspection. Automatic T3 boots and dispatches stop if the host's ten-second I/O pressure exceeds 10 percent or cannot be measured. This check cannot detect every storage fault.
+
+Text in a batch runs on the **host** using the specified local model. Use only trusted GGUF files. A standalone job uses `navid vm local --task TEXT_ID --model FILE --confirm`. This is raw text completion, with no chat template, tools or paid provider. Maximum input is 1536 UTF-8 bytes and generation is bounded to 128 tokens and 120 seconds. Read completion.txt in the reported session before using any output. An exit with text says nothing about factual accuracy.
+
+This backend expects the Navi llama.cpp b11540 installation under ~/.local/share/navi/runtime/llama-b11540/llama-b11540 and an NVIDIA Vulkan device. It admits one cooperating local job per user, across storage roots. Admission requires available host memory exceeding model size by 4 GiB, at least 1 GiB of extra reported device memory and low host pressure. It requests 12 GPU layers. These checks do not reserve memory against other applications. Pause also cancels active local generation. If the supervisor was killed, use `navid vm recover-local --task ID --confirm` to mark the interrupted assignment for review.
+
+## Offline checks
+
+Use `navid vm runtimes` to check local executable metadata. After reviewing the installation, `navid vm runtimes --confirm` accepts a new baseline. Doctor also reports later changes in path, size, modification time or inode. This does not query upstream releases or validate signatures.
+
+Pipe one planner-only UTC day of provider totals to `navid vm reconcile`. Use the same cost unit as the provider's step records. Example synthetic input follows.
+
+```json
+{"date":"2026-12-25","requests":2,"tokens":30,"cost":"0.30"}
+```
+
+The report subtracts local totals from provider totals. Missing costs, unknown usage, pending attempts and reservation discrepancies produce an incomplete result. Cost is recorded only when supplied as a numeric step cost. No statement is saved. Matching aggregates cannot verify individual charges or subscription deductions.
+
+## Live checks on Fedora
+
+A local Qwen 3.5 4B Q4_K_M completion used the NVIDIA RTX 4050 through Vulkan. Pausing during a separate run stopped generation and left the job for review. A two-job batch on internal storage completed local text and Mini Python, returning Paris and 56 for the synthetic prompts. On the external volume the text and Mini assignments completed before a USB reset during the next T3 boot. The disposable guest was stopped and the failed overlay retained. The earlier five successful browser boots do not establish reliability of the external drive.
+
 ## Qualification still required
 
-The local tests exercise Fedora Mini boots, independent worker cancellation, Station restart, Pi with a synthetic model, local relay restarts and browser profiles. They do not establish production readiness. Open work includes real provider and billing reconciliation, GPU scheduling, external relay connectivity, account-backed workflows, autonomous cross-runtime delegation, hostile workload isolation and multi-day reliability. See T3OS.md for hardware and deployment limits.
+The local tests exercise Fedora Mini boots, independent worker cancellation, Station restart, Pi with a synthetic model, local relay restarts and browser profiles. They do not establish production readiness. Open work includes real provider and billing reconciliation, sustained GPU contention, external relay connectivity, account-backed workflows, delegation beyond reviewed batches, hostile workload isolation and multi-day reliability. See T3OS.md for hardware and deployment limits.

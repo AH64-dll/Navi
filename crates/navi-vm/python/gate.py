@@ -8,6 +8,7 @@ _FLAG = ".paused"
 _BLOCKED = frozenset(
     {
         "mini",
+        "local",
         "enqueue",
         "dispatch",
         "plan",

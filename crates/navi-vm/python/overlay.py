@@ -17,6 +17,7 @@ def create_disk(dest: Path) -> None:
     _guard(dest)
     subprocess.run(
         ["qemu-img", "create", "-f", "qcow2", str(dest.absolute()), "64G"],
+        stdout=subprocess.DEVNULL,
         check=True,
         timeout=30,
     )
@@ -39,6 +40,7 @@ def overlay(base: Path, dest: Path) -> None:
             str(backing),
             str(dest.absolute()),
         ],
+        stdout=subprocess.DEVNULL,
         check=True,
         timeout=30,
     )

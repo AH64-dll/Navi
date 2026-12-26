@@ -56,3 +56,11 @@ def usable():
             max(0, current["memory_max"] - current["memory_current"]) // 1048576,
         )
     return available
+
+
+def check_automated_io():
+    pressure = _psi("/proc/pressure/io")
+    if pressure is None or not 0 <= pressure <= 10:
+        raise RuntimeError(
+            "Storage pressure high or unknown. Inspect the host before automatic VM work."
+        )

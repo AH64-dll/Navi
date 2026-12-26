@@ -126,5 +126,6 @@ def plan(request, timeout=240):
             "decision": parse_decision(
                 "".join(e["part"]["text"] for e in events if e["type"] == "text")
             ),
+            "reported_cost": finishes[0].get("cost"),
             "usage": finishes[0].get("tokens"),
         }

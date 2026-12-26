@@ -7,6 +7,9 @@ import offline_soak
 
 
 class Soak(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch("monitor._psi", return_value=0))
+
     def test_changed_boot_never_stopped_dispatched_or_deleted(self):
         with tempfile.TemporaryDirectory() as root, patch.object(control, "ROOT", root):
             vm = control.Machine(root)

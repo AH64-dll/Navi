@@ -16,6 +16,7 @@ import gate
 import meter
 import mini
 import station
+import runtime_watch
 from machine import Machine
 from monitor import sample, usable
 from preflight import probe
@@ -78,6 +79,7 @@ def doctor():
     report["ready"] = all(report["checks"].values())
     report["mini"] = mini.ready()
     report["resources"] = stats
+    report["runtime_changes"] = runtime_watch.check(ROOT, BIN)
     if BIN.is_file():
         report["advisory_policy"] = rust(
             "policy", data=[usable(), 8192, 8192, 0, stats["pressure"], False]
@@ -98,11 +100,21 @@ def _require_boot(vm, expected):
 
 
 def commands(args, *, expected_boot=None):
-    parser = argparse.ArgumentParser(prog="navid vm")
+    if args and args[0] == "batch":
+        import batch
+
+        Machine(ROOT)
+        return batch.run(ROOT, args[1:], commands)
+    parser = argparse.ArgumentParser(
+        prog="navid vm", epilog="Use navid vm batch --help to delegate a reviewed set."
+    )
     parser.add_argument(
         "command",
         choices=[
             "doctor",
+            "runtimes",
+            "local",
+            "recover-local",
             "mini",
             "prepare-mini",
             "stop-mini",
@@ -134,10 +146,12 @@ def commands(args, *, expected_boot=None):
             "pause",
             "resume",
             "usage",
+            "reconcile",
             "plan",
         ],
     )
     parser.add_argument("--iso", type=Path)
+    parser.add_argument("--model", type=Path)
     parser.add_argument("--kernel", type=Path)
     parser.add_argument(
         "--allow-network",
@@ -171,6 +185,26 @@ def commands(args, *, expected_boot=None):
     )
     parser.add_argument("--slot", type=int, choices=(1, 2), help="Mini worker number")
     opts = parser.parse_args(args)
+    if opts.model is not None and opts.command != "local":
+        parser.error("--model requires local")
+    if opts.command in ("local", "recover-local"):
+        if (
+            not opts.confirm
+            or not opts.task
+            or opts.allow_network
+            or opts.project_id
+            or opts.slot
+            or opts.kind
+        ):
+            parser.error("Use --task ID --confirm for a local job")
+        import local_gpu
+
+        Machine(ROOT)
+        if opts.command == "recover-local":
+            return local_gpu.recover(ROOT, opts.task)
+        if not opts.model:
+            parser.error("local requires --model FILE")
+        return local_gpu.run(ROOT, opts.task, opts.model.resolve(strict=True))
     if opts.slot and opts.command not in ("mini", "stop-mini", "recover-mini"):
         parser.error("--slot requires mini, stop-mini or recover-mini")
     if opts.project_id is not None and (
@@ -198,6 +232,11 @@ def commands(args, *, expected_boot=None):
     if not 1 <= opts.count <= 200:
         parser.error("count must be 1..200")
     c = opts.command
+    if c == "runtimes":
+        with Machine(ROOT).lock():
+            return runtime_watch.check(ROOT, BIN, opts.confirm)
+    if c == "reconcile":
+        return meter.reconcile(ROOT, read_event())
     if c == "providers":
         from profile_status import profile_status
 
@@ -234,7 +273,9 @@ def commands(args, *, expected_boot=None):
         except Exception:
             meter.finish(ROOT, attempt, None, False)
             raise
-        meter.finish(ROOT, attempt, answer.get("usage"), True)
+        meter.finish(
+            ROOT, attempt, answer.get("usage"), True, answer.get("reported_cost")
+        )
         return answer
     if c == "doctor":
         return doctor()
