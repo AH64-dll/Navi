@@ -145,6 +145,12 @@ def main():
             "NAVI_PI_MANAGED": "1",
             "NAVI_PI_PROJECT_ID": "test",
         }
+        version = subprocess.run(
+            [executable, "--version"], cwd=project, env=env, timeout=10,
+            capture_output=True, text=True, check=True,
+        )
+        if version.stdout.strip() == "0.87.1":
+            env["NAVI_PI_CLI"] = "0.87.1"
         command = [
             navid,
             "worker",
@@ -234,6 +240,8 @@ def main():
                 )
             }
             case.worker_env.update(PATH=os.environ["PATH"], PI_OFFLINE="1")
+            if "NAVI_PI_CLI" in env:
+                case.worker_env["NAVI_PI_CLI"] = env["NAVI_PI_CLI"]
             case.setUp()
             try:
                 note = root / "fixture.md"
