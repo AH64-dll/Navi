@@ -1,6 +1,6 @@
 # Navi VM for T3 OS — Linux pilot
 
-**Offline pilot verified on one Fedora host.** T3 OS Alpha 0.0.5 at 64f8339 installed in a 64 GiB file-backed QEMU/KVM disk. First boot completed. Five offline boots returned identical 640 × 360 Blood Browser screenshots through the authenticated vsock service. The first used a reviewed assignment. Two further cycles took 24.08 and 24.53 seconds with a 23-second startup wait. A fourth job completed during a storage slowdown. The fifth used virtio-mem. All five retained their receipts after reset. This covers a fixed local page and short runs only.
+**Offline pilot verified on one Fedora host.** T3 OS Alpha 0.0.5 at 64f8339 installed in a 64 GiB file-backed QEMU/KVM disk. First boot completed. Nine offline boots (five initial pilot cycles plus a full three-job reviewed batch, a two-boot `offline_soak.py` run in 31.65s / 31.48s, and slot 0 of the 48-hour hourly reliability pilot in 46.12s) returned identical 640 × 360 Blood Browser screenshots (`15fa982aa6856d0d…`) through the authenticated vsock service. The first used a reviewed assignment; the fifth used virtio-mem. All retained their receipts after reset with clean overlay removal. This covers a fixed local page and short runs; the 48-hour hourly soak is actively running.
 
 This branch adds a T3 OS guest backend alongside the original Station workspace. It is an engineering pilot. The host UI and on-device model logins still need qualification on real hardware. No ISO, personal profile, account secrets or existing virtual disks are included.
 
