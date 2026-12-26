@@ -92,3 +92,13 @@ cd crates/navi-vm
 PYTHONPATH=python python3 -B -m unittest discover -s tests -v
 PYTHONPATH=python xvfb-run -a python3 -B tests/dashboard_smoke.py
 ~~~
+
+## Diskless transport check on Fedora
+
+With Mini prepared from the running Fedora kernel, run the following from crates/navi-vm as an ordinary user.
+
+```sh
+PYTHONPATH=python python3 -B tests/kvm_smoke.py
+```
+
+This optional test loads the running kernel's XZ-compressed vsock modules into a disposable 512 MiB KVM guest and checks a bidirectional exchange with a random guest CID and challenge. It uses no virtual disk, IP network, accounts or host shares. The test passed on Fedora 44 with kernel 6.19.10-300.fc44.x86_64. It does not install T3 OS or qualify its service, credentials, or browser. The normal VM preflight now measures space at the guest storage directory or its nearest existing parent.
