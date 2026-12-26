@@ -106,3 +106,13 @@ PYTHONPATH=python python3 -B tests/kvm_smoke.py
 ```
 
 This optional test loads the running kernel's XZ-compressed vsock modules into a disposable 512 MiB KVM guest and checks a bidirectional exchange with a random guest CID and challenge. It uses no virtual disk, IP network, accounts or host shares. The test passed on Fedora 44 with kernel 6.19.10-300.fc44.x86_64. It does not install T3 OS or qualify its service, credentials, or browser. The normal VM preflight now measures space at the guest storage directory or its nearest existing parent.
+
+## Repeating the offline browser check
+
+From crates/navi-vm, use the same private NAVI_VM_ROOT as the sealed test base and set NAVI_VM_BINARY to the absolute path of the built navi-vm. With no active overlay, run the following.
+
+```sh
+PYTHONPATH=python python3 -B tests/offline_soak.py --boots 2 --confirm
+```
+
+Each cycle checks libvirt for an offline domain, waits 45 seconds for startup, runs the fixed browser job and stops the matching boot. Successful cycles discard the writable overlay and per-boot credentials and retain a PNG. The runner reports its path, digest, UUID and elapsed seconds. A failed job stops the run and leaves the overlay for inspection. Use the regular status, recover and reset commands after inspection. Pause prevents new jobs. Use --delay to tune startup time and --interval for seconds between cycles. A few successful cycles do not establish multi-day reliability.

@@ -92,7 +92,12 @@ def read_event(maximum=8192):
     return json.loads(raw)
 
 
-def commands(args):
+def _require_boot(vm, expected):
+    if expected is not None and vm.id_file.read_text().strip() != expected:
+        raise RuntimeError("VM changed since start")
+
+
+def commands(args, *, expected_boot=None):
     parser = argparse.ArgumentParser(prog="navid vm")
     parser.add_argument(
         "command",
@@ -273,6 +278,7 @@ def commands(args):
         return monitor(vm, rust)
     if c == "stop":
         with vm.lock():
+            _require_boot(vm, expected_boot)
             return {"stopped": vm.stop()}
     if c == "event":
         return rust("observe", ROOT, data=[read_event()])[0]
@@ -335,6 +341,7 @@ def commands(args):
             if opts.extra_gib * 1024 > usable() - 12288:
                 raise RuntimeError("Insufficient safe capacity")
             return vm.start(BIN, opts.allow_network, opts.extra_gib * 1024, opts.cpus)
+        _require_boot(vm, expected_boot)
         if not vm.active.exists():
             raise RuntimeError("No guest session")
         session = vm.session()
