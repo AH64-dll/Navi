@@ -1,5 +1,7 @@
 """Build an unprivileged newc initramfs from the distro's Python runtime."""
 
+import errno
+import fcntl
 import json
 import os
 import re
@@ -86,6 +88,26 @@ def build(target):
     os.replace(tmp.name, target)
 
 
+def copy_base(base, dest):
+    """Clone an immutable image into a fresh private file before appending a job."""
+    if hasattr(fcntl, "FICLONE"):
+        try:
+            fcntl.ioctl(dest.fileno(), fcntl.FICLONE, base.fileno())
+        except OSError as exc:
+            if exc.errno not in (
+                errno.EOPNOTSUPP,
+                errno.ENOTTY,
+                errno.EXDEV,
+                errno.EINVAL,
+                errno.ENOSYS,
+            ):
+                raise
+        else:
+            dest.seek(0, os.SEEK_END)
+            return
+    shutil.copyfileobj(base, dest, 1024 * 1024)
+
+
 def launch(request):
     """Start a single offline guest with a private initramfs."""
     home = Path.home() / ".local/share/navi/mini"
@@ -110,7 +132,7 @@ def launch(request):
     with tempfile.TemporaryDirectory(dir=home) as d:
         initrd = Path(d) / "boot"
         with (home / "base.cpio").open("rb") as base, initrd.open("wb") as dest:
-            shutil.copyfileobj(base, dest, 1024 * 1024)
+            copy_base(base, dest)
             dest.write(b"\0" * (-dest.tell() % 4))
             dest.write(
                 entry(

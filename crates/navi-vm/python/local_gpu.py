@@ -94,7 +94,7 @@ def complete(root, model, gpu, prompt, lock):
             "-c",
             "2048",
             "-t",
-            "3",
+            str(min(3, monitor.cpu_count())),
             "-n",
             "128",
             "--no-display-prompt",

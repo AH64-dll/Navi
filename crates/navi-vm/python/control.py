@@ -76,7 +76,7 @@ def doctor():
         shutil.which("xorriso") or find_spec("pycdlib")
     )
     report["ready"] = all(report["checks"].values())
-    report["mini"] = mini.ready(stats)
+    report["mini"] = mini.ready(stats, ROOT)
     report["resources"] = stats
     report["runtime_changes"] = runtime_watch.check(ROOT, BIN)
     if BIN.is_file():
@@ -166,7 +166,7 @@ def commands(args, *, expected_boot=None):
     parser.add_argument(
         "--extra-gib", type=int, default=0, choices=range(0, 257), metavar="0..256"
     )
-    parser.add_argument("--cpus", type=int, default=min(4, cpu_count()))
+    parser.add_argument("--cpus", type=int)
     parser.add_argument(
         "--daily-limit",
         type=int,
@@ -439,8 +439,13 @@ def commands(args, *, expected_boot=None):
                 raise RuntimeError("Run doctor first")
             return vm.install(opts.iso.absolute())
         if c == "start":
-            if not 1 <= opts.cpus <= min(128, cpu_count()):
-                raise ValueError("Requested CPUs exceed available CPU affinity")
+            capacity = min(128, cpu_count())
+            if opts.cpus is None:
+                opts.cpus = min(4, capacity)
+            if not 1 <= opts.cpus <= capacity:
+                raise ValueError(
+                    "Requested CPUs outside the allowed range for CPU affinity and quota"
+                )
             if vm.active.exists():
                 raise RuntimeError("Reset previous session first")
             if not doctor()["ready"]:

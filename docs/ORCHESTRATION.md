@@ -15,7 +15,16 @@ After a linked assignment completes or needs review, Station creates a zero-weig
 
 ## Two Mini guests
 
-The default worker is slot 1. Add --slot 2 to mini, stop-mini or recover-mini to select the second. The dashboard selector applies to Run Mini and Stop Mini. Each worker has a separate lock and recovery marker. Image preparation needs both locks. The second concurrent launch requires at least two logical CPUs, 1536 MiB available memory and 256 MiB free storage. These are admission checks. Each guest still uses one CPU and 384 MiB. Keep T3 work single-guest.
+The default worker is slot 1. Add --slot 2 to mini, stop-mini or recover-mini to select the second. The dashboard selector applies to Run Mini and Stop Mini. Each worker has a separate lock and recovery marker. Image preparation needs both locks. The second concurrent launch requires two CPU slots after applying affinity and inherited cgroup quotas, 1536 MiB available memory and 256 MiB free on both the runtime and queue volumes. A shared lock covers admission across different queue directories. When admission is busy, the task stays queued. These are admission checks. Each guest still uses one CPU and 384 MiB. Keep T3 work single-guest.
+
+On Linux with Python support for `FICLONE`, Mini clones the base initramfs into a private file before appending the request. Filesystems without clone support use a regular copy. Storage errors abort preparation.
+
+To test separate Mini queues with an existing prepared runtime, run these commands from the repository root. Each uses disposable state and a synthetic workload. Under the one-CPU quota the second task must stay queued until a later explicit dispatch.
+
+```sh
+systemd-run --user --scope -p CPUQuota=100% python3 -B scripts/qa-navi/mini-e2e.py target/debug/navid --concurrent
+systemd-run --user --scope -p CPUQuota=200% python3 -B scripts/qa-navi/mini-e2e.py target/debug/navid --concurrent
+```
 
 ## Pi
 

@@ -41,8 +41,8 @@ def _available_mib():
     return _meminfo_mib("MemAvailable:")
 
 
-def _memory_limit():
-    """Return the cgroup v2 limit/current pair with least remaining space."""
+def _cgroups():
+    """Walk from the current cgroup to the visible v2 mount root."""
     root = Path("/sys/fs/cgroup")
     group = next(
         (
@@ -53,11 +53,21 @@ def _memory_limit():
         "/",
     )
     if ".." in group.split("/"):
-        return 0, 0
+        return ()
     directory = root / group.lstrip("/")
-    leaf = directory
+    groups = [directory]
+    while directory != root:
+        directory = directory.parent
+        groups.append(directory)
+    return groups
+
+
+def _memory_limit(groups):
+    """Return the limit/current pair with least remaining space."""
+    if not groups:
+        return 0, 0
     best = (-1, -1)
-    while True:
+    for directory in groups:
         raw = _read(directory / "memory.max").strip()
         if raw and raw != "max":
             current = _int(directory / "memory.current")
@@ -66,27 +76,45 @@ def _memory_limit():
             limit = int(raw)
             if best[0] < 0 or limit - current < best[0] - best[1]:
                 best = limit, current
-        if directory == root:
-            return best if best[0] >= 0 else (-1, _int(leaf / "memory.current"))
-        directory = directory.parent
+    return best if best[0] >= 0 else (-1, _int(groups[0] / "memory.current"))
 
 
-def cpu_count():
+def cpu_count(groups=None):
+    """Whole worker slots within affinity and inherited CPU bandwidth."""
     try:
-        return len(os.sched_getaffinity(0))
+        slots = len(os.sched_getaffinity(0))
     except (AttributeError, OSError):
-        return os.cpu_count() or 1
+        slots = os.cpu_count() or 1
+    if groups is None:
+        groups = _cgroups()
+    if not groups:
+        return 1
+    for directory in groups:
+        fields = _read(directory / "cpu.max").split()
+        if not fields or fields[0] == "max":
+            continue
+        if (
+            len(fields) != 2
+            or not all(v.isdigit() for v in fields)
+            or not int(fields[1])
+        ):
+            return 1
+        slots = min(slots, int(fields[0]) // int(fields[1]))
+        if slots <= 1:
+            return 1
+    return max(1, slots)
 
 
 def sample():
-    limit, current = _memory_limit()
+    groups = _cgroups()
+    limit, current = _memory_limit(groups)
     pressure = [_psi(f"/proc/pressure/{kind}") for kind in ("memory", "cpu", "io")]
     return {
         "available_mib": _available_mib(),
         "pressure": any(value is None or not 0 <= value <= 10.0 for value in pressure),
         "io_pressure_avg10": pressure[2],
         "psi_avg10": dict(zip(("memory", "cpu", "io"), pressure)),
-        "cpu_count": cpu_count(),
+        "cpu_count": cpu_count(groups),
         "memory_current": current,
         "memory_max": limit,
     }

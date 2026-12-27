@@ -8,21 +8,26 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from monitor import cpu_count, usable
+from monitor import sample, usable
 
 ROOT = Path.home() / ".local/share/navi/mini"
 
 
-def ready(stats=None):
+def ready(stats=None, storage=None):
     qemu = ROOT / "runtime/usr/bin/qemu-system-x86_64"
     if not qemu.is_file():
         qemu = Path("/usr/bin/qemu-system-x86_64")
+    storage = Path(storage) if storage is not None else Path.home()
+    while not storage.exists() and storage != storage.parent:
+        storage = storage.parent
+    runtime = ROOT if ROOT.is_dir() else Path.home()
     checks = {
         "qemu": os.access(qemu, os.X_OK),
         "kernel": (ROOT / "vmlinuz").is_file(),
         "image": (ROOT / "base.cpio").is_file(),
         "unprivileged": os.getuid() != 0,
-        "space": shutil.disk_usage(Path.home()).free > 128 * 1024**2,
+        "space": min(shutil.disk_usage(storage).free, shutil.disk_usage(runtime).free)
+        > 128 * 1024**2,
         "memory": usable(stats) >= 768,
     }
     return {
@@ -87,18 +92,30 @@ def dispatch(vm, root, task, source, confirmed, invoke, slot=1):
     import assignments
     import gate
 
+    if task and not confirmed:
+        raise PermissionError("Confirm queued Python execution")
     with exclusive(slot):
-        if not ready()["ready"]:
-            raise RuntimeError("Mini unavailable. See navid vm doctor.")
         marker = marker_path(slot)
         if marker.exists():
             raise RuntimeError("Previous session interrupted. Use recover-mini.")
-        with vm.lock():
+        # Slots share one runtime even when the task queues have different roots.
+        # Serialize only admission and marker publication, never guest execution.
+        with vm.lock(), (ROOT / "admission.lock").open("a") as admission:
+            try:
+                fcntl.flock(admission, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError(
+                    "Mini admission busy. Retry after the other launch."
+                ) from None
             gate.check_allowed(root, "mini")
+            stats = sample()
+            if not ready(stats, root)["ready"]:
+                raise RuntimeError("Mini unavailable. See navid vm doctor.")
             if marker_path(3 - slot).exists() and (
-                usable() < 1536
-                or shutil.disk_usage(ROOT).free < 256 * 1024**2
-                or cpu_count() < 2
+                usable(stats) < 1536
+                or min(shutil.disk_usage(root).free, shutil.disk_usage(ROOT).free)
+                < 256 * 1024**2
+                or stats["cpu_count"] < 2
             ):
                 raise RuntimeError("Insufficient resources for concurrent Mini guests")
             generation = uuid.uuid4().hex
@@ -109,12 +126,12 @@ def dispatch(vm, root, task, source, confirmed, invoke, slot=1):
             tmp.write_text(generation)
             os.replace(tmp, marker)
             if task:
-                if not confirmed:
-                    raise PermissionError("Confirm queued Python execution")
                 try:
                     _, source = assignments.claim(root, task, generation, software=True)
                 except Exception:
                     marker.unlink(missing_ok=True)
+                    (session / "mini").unlink()
+                    session.rmdir()
                     raise
             job = dict(
                 id=task or uuid.uuid4().hex,
