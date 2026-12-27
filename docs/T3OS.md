@@ -15,6 +15,8 @@ separate logs. This first result does not establish multi-day reliability.
 
 ## Linux host checks
 
+The system check reports VM and home volume capacity separately in `storage`. The VM check uses `vm_free_bytes` and reports `vm_shortfall_bytes` against the 64 GiB requirement. An unavailable reading is null. Home space is informational when the guest runs on another volume.
+
 Run `navid vm doctor` with the intended private `NAVI_VM_ROOT`. The storage check uses the Linux mount ID, detects emergency read-only mounts and refuses ext4 volumes with a nonzero error count. Free space is checked separately. Keep the volume offline for VM work until storage faults have been investigated. These checks cannot predict disconnects.
 
 The memory budget uses the smallest remaining allowance across the process’s cgroup v2 hierarchy and the host’s available memory. Guest CPU defaults follow the process affinity mask and inherited cgroup v2 CPU quotas up to four vCPUs. Fractional quotas round down to whole worker slots, with a minimum of one. The kernel still enforces fractional bandwidth. These checks do not reserve resources.

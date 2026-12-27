@@ -96,25 +96,33 @@ def require_storage(path):
         )
 
 
-def _disk(root=None, minimum=64 * GIB):
+def _free_bytes(root):
     try:
         path = os.path.abspath(root or os.path.expanduser("~/.local/share/navi/t3"))
         while True:
             try:
-                return shutil.disk_usage(path).free >= minimum
+                return shutil.disk_usage(path).free
             except FileNotFoundError:
                 parent = os.path.dirname(path)
                 if parent == path or os.path.islink(path):
-                    return False
+                    return None
                 path = parent
     except OSError:
-        return False
+        return None
+
+
+def _disk(root=None, minimum=64 * GIB):
+    free = _free_bytes(root)
+    return free is not None and free >= minimum
 
 
 def probe(root=None, *, stats=None):
     root = root or Path.home() / ".local/share/navi/t3"
     if stats is None:
         stats = monitor.sample()
+    # Keep the admission decision and displayed shortfall on one sample.
+    free = _free_bytes(root)
+    minimum = 64 * GIB
     checks = {
         "linux_x86_64": platform.system() == "Linux" and platform.machine() == "x86_64",
         "kvm_api_version_12": _kvm(),
@@ -126,9 +134,18 @@ def probe(root=None, *, stats=None):
         "mem_available_12gib": stats["available_mib"] >= 12288,
         "memory_budget": monitor.usable(stats) >= 12288,
         "storage_healthy": _mount_healthy(root),
-        "disk_free_64gib": _disk(root),
+        "disk_free_64gib": free is not None and free >= minimum,
     }
-    return {"ready": all(checks.values()), "checks": checks}
+    return {
+        "ready": all(checks.values()),
+        "checks": checks,
+        "storage": {
+            "vm_free_bytes": free,
+            "vm_required_bytes": minimum,
+            "vm_shortfall_bytes": None if free is None else max(0, minimum - free),
+            "home_free_bytes": _free_bytes(Path.home()),
+        },
+    }
 
 
 if __name__ == "__main__":

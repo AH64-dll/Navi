@@ -25,6 +25,22 @@ class Host(unittest.TestCase):
             del files["/sys/fs/cgroup/user.slice/memory.current"]
             self.assertEqual(monitor.usable(), 0)
 
+    def test_vm_and_home_capacity_are_independent(self):
+        minimum = 64 * preflight.GIB
+        for free, shortfall in [(minimum, 0), (minimum - 1, 1), (None, None)]:
+            with (
+                self.subTest(free=free),
+                patch("preflight._free_bytes", side_effect=[free, 1024]) as capacity,
+                patch("preflight._mount_healthy", return_value=True),
+                patch("preflight._virsh", return_value=True),
+            ):
+                report = preflight.probe(Path("/vm"))
+                self.assertEqual(capacity.call_count, 2)
+                self.assertEqual(report["checks"]["disk_free_64gib"], shortfall == 0)
+                self.assertEqual(report["storage"]["vm_free_bytes"], free)
+                self.assertEqual(report["storage"]["vm_shortfall_bytes"], shortfall)
+                self.assertEqual(report["storage"]["home_free_bytes"], 1024)
+
     def test_one_pressure_snapshot(self):
         with (
             patch("monitor._psi", side_effect=[0, 0, float("nan")]) as psi,
