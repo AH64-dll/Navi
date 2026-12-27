@@ -1,4 +1,5 @@
 import io
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -102,6 +103,7 @@ class Management(unittest.TestCase):
                 "bootstrap.shutil.which",
                 side_effect=lambda name: "/bin/" + name if name in candidates else None,
             ),
+            patch("bootstrap.subprocess.run", return_value=subprocess.CompletedProcess([], 0)),
             patch("bootstrap.find_spec") as spec,
         ):
             while candidates:
@@ -113,6 +115,25 @@ class Management(unittest.TestCase):
             self.assertIsNone(bootstrap.iso_builder())
             with self.assertRaisesRegex(RuntimeError, "Guest ISO"):
                 bootstrap._write_iso(None, None, "NAVISETUP")
+
+    def test_iso_probe_skips_unusable_builders(self):
+        with (
+            patch("bootstrap.shutil.which", side_effect=lambda name: "/bin/" + name),
+            patch("bootstrap.subprocess.run") as run,
+            patch("bootstrap.find_spec", return_value=None),
+        ):
+            run.side_effect = [
+                subprocess.CompletedProcess([], 127),
+                subprocess.TimeoutExpired("genisoimage", 2),
+                subprocess.CompletedProcess([], 0),
+            ]
+            self.assertEqual(bootstrap.iso_builder(), "/bin/mkisofs")
+            for call in run.call_args_list:
+                self.assertEqual(call.args[0][-1], "-version")
+                self.assertEqual(call.kwargs["cwd"], call.kwargs["env"]["HOME"])
+                self.assertEqual(set(call.kwargs["env"]), {"PATH", "HOME", "LC_ALL"})
+            run.side_effect = PermissionError()
+            self.assertIsNone(bootstrap.iso_builder())
 
     def test_iso_command_isolation(self):
         for tool in ("xorriso", "genisoimage", "mkisofs"):

@@ -52,11 +52,39 @@ def setup(out, guest_files):
         return _write_iso(stage, out, "NAVISETUP")
 
 
+def _iso_env(directory):
+    # Ignore personal mkisofs settings and ambient library overrides.
+    return {
+        "HOME": os.path.abspath(directory),
+        "PATH": os.environ.get("PATH", os.defpath),
+        "LC_ALL": "C",
+    }
+
+
 def iso_builder():
     """Report the same backend used for setup and per-boot seed media."""
     for name in ("xorriso", "genisoimage", "mkisofs"):
-        if executable := shutil.which(name):
-            return os.path.abspath(executable)
+        executable = shutil.which(name)
+        if not executable:
+            continue
+        executable = os.path.abspath(executable)
+        # A tool on PATH may depend on LD_LIBRARY_PATH, which is deliberately
+        # absent when building a guest image. Reject it before creating a VM.
+        with tempfile.TemporaryDirectory() as td:
+            try:
+                probe = subprocess.run(
+                    [executable, "-version"],
+                    cwd=td,
+                    env=_iso_env(td),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=2,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if probe.returncode == 0:
+                return executable
     return "pycdlib" if find_spec("pycdlib") else None
 
 
@@ -85,11 +113,7 @@ def _write_iso(stage, out, label):
                     str(stage.absolute()),
                 ],
                 cwd=td,
-                env={
-                    "HOME": os.path.abspath(td),
-                    "PATH": os.environ.get("PATH", os.defpath),
-                    "LC_ALL": "C",
-                },
+                env=_iso_env(td),
                 check=True,
                 capture_output=True,
                 timeout=45,

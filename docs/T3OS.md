@@ -25,7 +25,7 @@ This branch adds a T3 OS guest backend alongside the original Station workspace.
 
 ## First checks
 
-Use the prebuilt archive on x86-64 Linux with glibc 2.39 or newer, Python 3.11+, OpenSSL 3, KVM, the QEMU user session for libvirt, virsh, qemu-img, qemu-system-x86_64, virtio-vsock and an ISO builder. Navi checks for `xorriso`, `genisoimage`, `mkisofs` and then `pycdlib` in that order. `navid vm doctor` reports the selected builder. Tk and virt-viewer are optional. A source build uses `bash scripts/build-linux.sh` and `./target/dist/navid`. Run from the extracted directory.
+Use the prebuilt archive on x86-64 Linux with glibc 2.39 or newer, Python 3.11+, OpenSSL 3, KVM, the QEMU user session for libvirt, virsh, qemu-img, qemu-system-x86_64, virtio-vsock and an ISO builder. Navi checks for `xorriso`, `genisoimage`, `mkisofs` and then `pycdlib` in that order. Executable candidates must answer `-version` within two seconds in the same isolated environment used to create images. `navid vm doctor` reports the selected builder. Tk and virt-viewer are optional. A source build uses `bash scripts/build-linux.sh` and `./target/dist/navid`. Run from the extracted directory.
 
 ~~~sh
 sha256sum --quiet -c SHA256SUMS
