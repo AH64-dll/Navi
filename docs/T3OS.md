@@ -105,6 +105,7 @@ cargo test --workspace --locked -- --include-ignored
 cd crates/navi-vm
 PYTHONPATH=python python3 -B -m unittest discover -s tests -v
 PYTHONPATH=python xvfb-run -a python3 -B tests/dashboard_smoke.py
+PYTHONPATH=python xvfb-run -a python3 -B tests/dashboard_review.py
 ~~~
 
 ## Diskless transport check on Fedora

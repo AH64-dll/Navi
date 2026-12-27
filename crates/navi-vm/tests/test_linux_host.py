@@ -92,6 +92,21 @@ class Host(unittest.TestCase):
             doctor.assert_not_called()
             self.assertFalse((Path(temp) / "active").exists())
 
+    def test_desktop_path_finds_local_uv_without_downloads(self):
+        import sys
+
+        with (
+            patch.dict(sys.modules, {"ui": None, "tkinter": None}),
+            patch("control.shutil.which", return_value=None),
+            patch("control.subprocess.check_output", side_effect=FileNotFoundError) as run,
+            self.assertRaisesRegex(RuntimeError, "python3-tkinter"),
+        ):
+            del sys.modules["ui"]
+            control.commands(["dashboard"])
+        command = run.call_args.args[0]
+        self.assertEqual(command[0], str(Path.home() / ".local/bin/uv"))
+        self.assertIn("--offline", command)
+
     def test_missing_tk_and_uv_message(self):
         import sys
 

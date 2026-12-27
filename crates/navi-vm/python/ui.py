@@ -1,3 +1,4 @@
+import json
 import os
 import queue
 import threading
@@ -19,7 +20,9 @@ def show(invoke):
     root = tk.Tk()
     root.title("Navi VM  ·  T3 OS")
     root.configure(bg="#0a192f")
-    root.geometry("1020x540")
+    width = min(1020, root.winfo_screenwidth())
+    height = min(540, root.winfo_screenheight() - 40)
+    root.geometry(f"{width}x{height}")
     root.grid_rowconfigure(2, weight=1)
     root.grid_columnconfigure(0, weight=1)
     jobs, results = queue.Queue(maxsize=1), queue.Queue()
@@ -45,8 +48,6 @@ def show(invoke):
             try:
                 value = invoke(cmd if isinstance(cmd, list) else [cmd])
                 if cmd in ("usage", "pause", "resume"):
-                    import json
-
                     value = format_usage(json.loads(value))
                 publish(value)
             except Exception as exc:
@@ -56,8 +57,6 @@ def show(invoke):
 
     def urgent(cmd, slot):
         try:
-            import json
-
             value = invoke([cmd, "--slot", slot] if cmd == "stop-mini" else [cmd])
             publish(
                 value
@@ -72,6 +71,21 @@ def show(invoke):
         try:
             while True:
                 result = results.get_nowait()
+                if isinstance(result, tuple):
+                    slot, task, error = result
+                    reviewing.discard(slot)
+                    if slot in cancelled:
+                        cancelled.discard(slot)
+                        busy.discard(slot)
+                        continue
+                    if task is None:
+                        busy.discard(slot)
+                        result = f"Mini {slot}: {error}" if error else None
+                    else:
+                        confirm_mini(slot, task)
+                        continue
+                    if not result:
+                        continue
                 out.config(state="normal")
                 out.insert(tk.END, str(result) + "\n")
                 out.config(state="disabled")
@@ -81,6 +95,8 @@ def show(invoke):
 
     slot_var = tk.StringVar(root, value="1")
     busy = set()
+    reviewing = set()
+    cancelled = set()
 
     def run_mini(args, slot):
         try:
@@ -88,7 +104,34 @@ def show(invoke):
         except Exception as exc:
             publish(f"Mini {slot}: {exc}")
         finally:
+            publish((slot, None, None))
+
+    def review_mini(slot, tid):
+        try:
+            task = json.loads(invoke(["queue", "--task", tid]))
+            if (
+                task["id"] != tid
+                or task["kind"] != "python"
+                or task["state"] != "queued"
+            ):
+                raise ValueError("Expected the requested queued Python task")
+            publish((slot, task, None))
+        except Exception as exc:
+            publish((slot, None, str(exc)))
+
+    def confirm_mini(slot, task):
+        if not messagebox.askyesno(
+            "Run offline",
+            f"Run reviewed task in Mini {slot}?\n"
+            + task["id"]
+            + "\nProject: "
+            + (task.get("project") or "unlinked"),
+            parent=root,
+        ):
             busy.discard(slot)
+            return
+        args = ["mini", "--task", task["id"], "--confirm", "--slot", slot]
+        threading.Thread(target=run_mini, args=(args, slot), daemon=True).start()
 
     def submit(cmd):
         slot = slot_var.get()
@@ -103,30 +146,17 @@ def show(invoke):
             tid = simpledialog.askstring("Mini", "Queued Python task ID", parent=root)
             if not tid:
                 return
-            try:
-                import json
-
-                task = json.loads(invoke(["queue", "--task", tid.strip()]))
-                if task["kind"] != "python" or task["state"] != "queued":
-                    raise ValueError("Expected queued Python")
-                if not messagebox.askyesno(
-                    "Run offline",
-                    f"Run reviewed task in Mini {slot}?\n"
-                    + task["id"]
-                    + "\nProject: "
-                    + (task.get("project") or "unlinked"),
-                    parent=root,
-                ):
-                    return
-                args = ["mini", "--task", task["id"], "--confirm", "--slot", slot]
-                busy.add(slot)
-                threading.Thread(
-                    target=run_mini, args=(args, slot), daemon=True
-                ).start()
+            tid = tid.strip()
+            if len(tid) != 32 or any(c not in "0123456789abcdef" for c in tid):
+                publish("Enter a 32-character hexadecimal task ID.")
                 return
-            except Exception as exc:
-                publish(str(exc))
-                return
+            busy.add(slot)
+            reviewing.add(slot)
+            threading.Thread(target=review_mini, args=(slot, tid), daemon=True).start()
+            return
+        if cmd == "stop-mini" and slot in reviewing:
+            cancelled.add(slot)
+            publish(f"Mini {slot} review cancelled.")
         if cmd in ("pause", "stop", "stop-mini"):
             threading.Thread(target=urgent, args=(cmd, slot), daemon=True).start()
         elif not jobs.full():
@@ -186,6 +216,29 @@ def show(invoke):
             pady=6,
         ).grid(row=i // 5, column=i % 5, sticky="ew", padx=4, pady=2)
         actions.grid_columnconfigure(i % 5, weight=1)
+    # Reflow using actual Tk font metrics, including desktop scaling.
+    layouts = {}
+
+    def resize(event):
+        if event.widget is not root:
+            return
+        for frame, choices in ((bar, (8, 4, 3, 2)), (actions, (5, 3, 2))):
+            widgets = frame.winfo_children()
+            widths = [widget.winfo_reqwidth() + 8 for widget in widgets]
+            columns = choices[-1]
+            for count in choices:
+                if sum(max(widths[i::count]) for i in range(count)) <= event.width - 20:
+                    columns = count
+                    break
+            if layouts.get(frame) == columns:
+                continue
+            layouts[frame] = columns
+            for i in range(choices[0]):
+                frame.grid_columnconfigure(i, weight=int(i < columns))
+            for i, widget in enumerate(widgets):
+                widget.grid_configure(row=i // columns, column=i % columns, pady=2)
+
+    root.bind("<Configure>", resize)
     out = tk.Text(
         root,
         bg="#112240",

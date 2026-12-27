@@ -319,7 +319,7 @@ def commands(args, *, expected_boot=None):
             try:
                 python = subprocess.check_output(
                     [
-                        "uv",
+                        shutil.which("uv") or str(Path.home() / ".local/bin/uv"),
                         "--offline",
                         "--no-config",
                         "python",
@@ -353,7 +353,13 @@ def commands(args, *, expected_boot=None):
                 ],
             )
 
-        ui.show(lambda args: json.dumps(commands(args), indent=2))
+        def dashboard_command(args):
+            # Even opening the queue or manager lock can create files.
+            if args[0] in ("usage", "queue", "resume"):
+                require_storage(ROOT)
+            return json.dumps(commands(args), indent=2)
+
+        ui.show(dashboard_command)
         return
     vm = Machine(ROOT)
     if c == "prepare-mini":
