@@ -141,3 +141,25 @@ Each cycle checks libvirt for an offline domain, waits 45 seconds for startup, r
 
 
 The Fedora hourly pilot uses `offline_soak.hourly` with a host-specific volume check and the previously verified screenshot digest. It spaces attempts by one awake hour and counts suspend time toward the two-day deadline. It skips slots under memory or system pressure, never queues catch-up boots, and reports passed, skipped and missed slots separately. A storage failure ends the run. Inspect any unresolved overlay and restore healthy storage before starting a new run. Keep the previous results separate.
+
+### Verify a Fedora hourly run
+
+From the repository root, check a single run starting with its armed record.
+Use the original private VM root on the healthy, mounted volume.
+
+```sh
+python3 -B crates/navi-vm/tests/verify_hourly.py "$RUN_LOG" "$NAVI_VM_ROOT"
+```
+
+The verifier checks slot order, time spacing, boot IDs, final totals and
+each retained PNG against the pinned Blood Browser digest. It rejects
+reused sessions and leftover guest media. Clock corrections or sampling
+delays beyond the five-second spacing tolerance require review.
+
+Exit 0 requires a finished log with 48 verified passes. Exit 2 with a JSON
+summary indicates an unfinished, stopped or partial run. Missing a final
+record does not establish whether a process still runs. Check the service
+separately with `systemctl --user status navi-hourly-offline`. An unresolved
+slot means the log recorded a start without a pass. Inspect the current VM
+state before deciding whether any recovery is needed. Exit 1 indicates
+invalid or inaccessible evidence. Keep logs from separate attempts apart.
