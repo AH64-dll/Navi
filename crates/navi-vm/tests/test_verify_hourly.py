@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone
+import errno
 import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from verify_hourly import verify
@@ -78,6 +80,19 @@ class HourlyEvidence(unittest.TestCase):
                 self.rows[-1][field] = old
         self.rows[-2]["time"] = self.rows[2]["time"]
         with self.assertRaises(ValueError):
+            self.check()
+
+    def test_unreadable_overlay_is_not_proof_of_reset(self):
+        image = self.boot(0)
+        disk = image.parent / "run.qcow2"
+        original = Path.lstat
+
+        def faulty_stat(path, *args, **kwargs):
+            if path == disk:
+                raise OSError(errno.EIO, "storage unavailable")
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "lstat", faulty_stat), self.assertRaises(OSError):
             self.check()
 
     def test_changed_receipt_or_leftover_overlay(self):

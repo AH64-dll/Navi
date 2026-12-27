@@ -155,7 +155,9 @@ python3 -B crates/navi-vm/tests/verify_hourly.py "$RUN_LOG" "$NAVI_VM_ROOT"
 
 The verifier checks slot order, time spacing, boot IDs, final totals and
 each retained PNG against the pinned Blood Browser digest. It rejects
-reused sessions and leftover guest media. Clock corrections or sampling
+reused sessions and leftover guest media, including dangling symlinks.
+An I/O error while checking for leftover media invalidates the evidence.
+Clock corrections or sampling
 delays beyond the five-second spacing tolerance require review.
 
 Exit 0 requires a finished log with 48 verified passes. Exit 2 with a JSON

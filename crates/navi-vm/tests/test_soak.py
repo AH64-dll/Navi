@@ -149,4 +149,8 @@ class Soak(unittest.TestCase):
             (root / "active").touch()
             with self.assertRaisesRegex(RuntimeError, "Unresolved overlay"):
                 offline_soak.hourly(root, Mock(), Mock())
+            (root / "active").unlink()
+            (root / "active").symlink_to("missing")
+            with self.assertRaisesRegex(RuntimeError, "Unresolved overlay"):
+                offline_soak.hourly(root, Mock(), Mock())
             cycle.assert_not_called()

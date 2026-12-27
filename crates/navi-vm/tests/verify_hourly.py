@@ -10,6 +10,8 @@ import re
 import sys
 import uuid
 
+from soak_storage import has_guest_media
+
 EXPECTED = "15fa982aa6856d0dfa5f0af886e740d240d872c08e7487beff46d7d980cceb74"
 
 
@@ -93,10 +95,7 @@ def verify(lines, root, expected=EXPECTED):
             or hashlib.sha256(image.read_bytes()).hexdigest() != expected
         ):
             raise ValueError(f"Invalid or reused receipt at slot {slot}")
-        if any(
-            (session / name).exists() or (session / name).is_symlink()
-            for name in ("run.qcow2", "guest.iso", "guest", "host")
-        ):
+        if has_guest_media(session):
             raise ValueError(f"Incomplete reset at slot {slot}")
         boots.add(boot)
         sessions.add(session)

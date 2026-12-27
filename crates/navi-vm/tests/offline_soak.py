@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 
 import control
 import monitor
+from soak_storage import entry_present, has_guest_media
 
 
 def cycle(vm, delay, *, expected_sha256=None, health=None):
@@ -41,10 +42,7 @@ def cycle(vm, delay, *, expected_sha256=None, health=None):
     monitor.check_automated_io()
     control.commands(["reset", "--confirm"], expected_boot=uid)
     if (
-        any(
-            (artifact.parent / name).exists()
-            for name in ("run.qcow2", "guest.iso", "guest", "host")
-        )
+        has_guest_media(artifact.parent)
         or artifact.is_symlink()
         or not artifact.is_file()
         or hashlib.sha256(artifact.read_bytes()).hexdigest() != digest
@@ -73,7 +71,7 @@ def hourly(root, health, output, *, expected_sha256=None):
         next_slot = time.monotonic() + 3600
         health()
         control.require_storage(root)
-        if (root / "active").exists():
+        if entry_present(root / "active"):
             raise RuntimeError("Unresolved overlay")
         stats = monitor.sample()
         available = monitor.usable(stats)
