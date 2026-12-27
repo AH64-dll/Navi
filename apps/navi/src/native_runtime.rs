@@ -321,6 +321,22 @@ fn worker_model(explicit: Option<String>, hint: Option<&str>) -> crate::Result<S
 }
 
 fn run_native_agent_worker(args: &[String]) -> crate::Result<()> {
+    // The native worker has a single configured endpoint. Listing its model
+    // should work offline and must not require a provider key.
+    if args.first().map(String::as_str) == Some("models") {
+        let model = worker_model(std::env::var("NAVI_LLM_MODEL").ok(), None)?;
+        let provider = if std::env::var("NAVI_LLM_BASE_URL").is_ok() && std::env::var("NAVI_LLM_MODEL").is_ok_and(|s| !s.trim().is_empty()) {
+            "native"
+        } else {
+            "opencode-go"
+        };
+        println!("{}", json!([{"providerID":provider,"id":model,"name":model}]));
+        return Ok(());
+    }
+    if args.first().map(String::as_str) == Some("agents") {
+        println!("{}", json!([{"id":"navi-text","name":"navi-text","mode":"primary"}]));
+        return Ok(());
+    }
     if args.first().map(String::as_str) == Some("status")
         || args.first().map(String::as_str) == Some("health")
     {

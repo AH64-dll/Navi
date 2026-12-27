@@ -1284,7 +1284,7 @@ impl App {
         }
         match op {
             "ping" => Ok(json!({
-                "version":"0.1.0", "pid":std::process::id(), "workspace":boundary(),
+                "version":env!("CARGO_PKG_VERSION"), "pid":std::process::id(), "workspace":boundary(),
                 "boot_id":self.state.lock().unwrap().boot_id,
             })),
             "workspace_stop" if self.workspace_profile.is_some() => {

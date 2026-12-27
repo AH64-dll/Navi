@@ -245,7 +245,7 @@
     command.dispatchEvent(new Event('input', {bubbles: true}));
     report.steps.push('Slash list rendered ' + report.slash_count + ' OpenCode commands');
 
-    command.value = 'open something for me';
+    command.value = 'Open Fixture shell';
     document.getElementById('chat-form').requestSubmit();
     await waitFor(() => !document.getElementById('stop').hidden, 'Stop button did not appear during work');
     document.getElementById('stop').click();
@@ -330,7 +330,7 @@
     assert(document.getElementById('setting-model').value.length > 0, 'Model select not populated');
     assert(document.querySelectorAll('#profiles-editor .profile-row').length >= 4, 'Harness profiles not listed');
     /* Connections: an isolated station has no account and no browser to open. */
-    await waitFor(() => document.getElementById('mail-state').textContent === 'Email: not connected',
+    await waitFor(() => document.getElementById('mail-state').textContent === 'Local drafts: no email address set',
       'Mail state reads ' + document.getElementById('mail-state').textContent);
     assert(document.getElementById('browser-state').textContent.startsWith('Browser:'), 'The browser state is empty');
     const shown = id => getComputedStyle(document.getElementById(id)).display !== 'none';
@@ -396,17 +396,17 @@
       'Searching the model catalog returned nothing: ' + JSON.stringify(inspect().modelPicker)
       + ' note=' + document.getElementById('model-note').textContent
       + ' log=' + JSON.stringify(inspect().diagnostics.slice(-3)));
-    const fixtureModel = document.querySelector('#model-options .combobox-option[data-value="fixture/f-1"]');
+    const fixtureModel = document.querySelector('#model-options .combobox-option[data-value="native/fixture-1"]');
     assert(fixtureModel, 'The fixture model is missing from the filtered list: '
       + [...document.querySelectorAll('#model-options .combobox-option')].map(node => node.dataset.value).join(','));
     assert(document.querySelectorAll('#model-options .combobox-group').length >= 1, 'The model list has no provider group');
     fixtureModel.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
-    assert(modelField.value === 'fixture/f-1', 'Choosing a model did not fill the field: ' + modelField.value);
+    assert(modelField.value === 'native/fixture-1', 'Choosing a model did not fill the field: ' + modelField.value);
     document.getElementById('settings-form').requestSubmit();
-    await waitFor(() => snapshot.settings.assistant.model === 'fixture/f-1',
+    await waitFor(() => snapshot.settings.assistant.model === 'native/fixture-1',
       'The chosen model did not persist: ' + snapshot.settings.assistant.model);
     await waitFor(() => !document.getElementById('settings-dialog').open, 'Settings stayed open after the model save');
-    report.steps.push('Model picker searched the catalog, grouped providers and persisted fixture/f-1');
+    report.steps.push('Model picker searched the catalog, grouped providers and persisted native/fixture-1');
     /* The inline switcher is the same catalog, anchored inside the chat panel, and
        Escape closes it without changing anything. */
     document.getElementById('model-switcher').click();

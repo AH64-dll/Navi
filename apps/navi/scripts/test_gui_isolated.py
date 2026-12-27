@@ -267,6 +267,8 @@ def main():
                 Fixture.delay = 2
                 station.environment["NAVI_OPENCODE_URL"] = f"http://127.0.0.1:{server.server_port}"
                 station.environment["NAVI_OPENCODE_AUTOSPAWN"] = "0"
+                station.environment["NAVI_LLM_BASE_URL"] = f"http://127.0.0.1:{server.server_port}/v1"
+                station.environment["NAVI_LLM_MODEL"] = "fixture-1"
                 station.stop()
                 station.start()
                 settings = station.call("status")["result"]["settings"]
@@ -312,7 +314,7 @@ def main():
                 # BUG-089/090: three projects, one of them scored, so the switcher
                 # has to change the graph, the default cwd and the status line.
                 scored = None
-                for label in ("alpha", "beta"):
+                for label in ("baseline", "alpha", "beta"):
                     folder = station.folder / label
                     folder.mkdir(exist_ok=True)
                     added = station.call("project_add", {
@@ -352,6 +354,8 @@ def main():
                 assert [row["id"] for row in stored["messages"]] == ["paging-0", "paging-1", "paging-2"], stored
                 assert stored["has_more"] is False, stored
                 assert all(isinstance(row["cursor"], int) for row in stored["messages"]), stored
+                unassigned = station.call("messages", {"limit": 2, "unassigned_only": True})["result"]
+                assert unassigned == {"messages": [], "has_more": False}, unassigned
                 first = station.call("messages", {"limit": 2, "project_id": "paging-probe"})["result"]
                 assert [row["id"] for row in first["messages"]] == ["paging-1", "paging-2"], first
                 assert first["has_more"] is True, first

@@ -2168,6 +2168,7 @@ function historyParams(limit,before) {
   const params={limit};
   const project=activeProjectId();
   if (project) params.project_id=project;
+  else params.unassigned_only=true;
   if (before!==null&&before!==undefined) params.before=before;
   return params;
 }
@@ -2182,7 +2183,8 @@ async function loadHistory(options={}) {
     const result=await rpc('messages',params);
     if (view!==historyView||(params.project_id||null)!==activeProjectId()) return null;
     if (!Array.isArray(result?.messages)) throw new Error('The station returned no chat history');
-    const rows=result.messages;
+    // Older daemons can return all projects for an unassigned request.
+    const rows=result.messages.filter(row=>(row.project_id||null)===(params.project_id||null));
     hydrateMessages(rows,before===null?{}:{older:true});
     oldestCursor=oldestLoadedCursor();
     historyHasMore=!!result&&result.has_more===true;
@@ -2874,7 +2876,15 @@ function update(value) {
    * an event-only page is merged over the last one, so a missing key keeps its value. */
   const full=!!(value.settings&&typeof value.settings==='object');
   const payload=full?value:{...(snapshot||{}),...value};
+  const previousProject=snapshot?activeProjectId():undefined;
   snapshot=payload;
+  // Adding the first project or archiving the current one bypasses switchProject.
+  if (previousProject!==undefined&&previousProject!==activeProjectId()) {
+    resetChat();
+    scopedBoot=null;
+    assistantScope=null;
+    loadHistory();
+  }
   polledOnce=true;
   reconcileFeed(payload);
   if (typeof payload.busy==='boolean') applyServerBusy(payload.busy);

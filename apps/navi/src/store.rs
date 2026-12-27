@@ -3133,6 +3133,8 @@ impl App {
         );
         if project.is_some() {
             sql.push_str(" AND project_id=?2");
+        } else if p["unassigned_only"].as_bool() == Some(true) {
+            sql.push_str(" AND project_id IS NULL");
         }
         // Newest first so the limit keeps the page nearest the cursor, plus
         // one extra row that only answers `has_more`.
