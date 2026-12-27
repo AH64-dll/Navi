@@ -29,7 +29,9 @@ def request(project, **fields):
 
 
 def sync(root, task):
-    with assignments.store(root) as db:
+    with assignments.inspect_queue(root) as db:
+        if db is None or not assignments.has_table(db, "station_links"):
+            raise ValueError("Need a linked completed or review assignment")
         row = db.execute(
             """SELECT project,state FROM station_links JOIN assignments USING(id)
                WHERE id=?""",
@@ -45,13 +47,20 @@ def sync(root, task):
 
 def pending(root, count):
     # A crash after Station commits is safe: the assignment ID is its idempotency key.
-    with assignments.store(root) as db:
+    with assignments.inspect_queue(root) as db:
+        if db is None or not assignments.has_table(db, "station_links"):
+            return {"delivered": [], "pending_in_batch": []}
+        # A database from before acknowledgements has no delivered IDs yet.
+        pending_filter = (
+            "AND NOT EXISTS (SELECT 1 FROM station_ack WHERE station_ack.id=assignments.id)"
+            if assignments.has_table(db, "station_ack")
+            else ""
+        )
         tasks = [
             row["id"]
             for row in db.execute(
-                """SELECT id FROM station_links JOIN assignments USING(id)
-               LEFT JOIN station_ack USING(id)
-               WHERE station_ack.id IS NULL AND state IN ('review','completed')
+                f"""SELECT id FROM station_links JOIN assignments USING(id)
+               WHERE state IN ('review','completed') {pending_filter}
                ORDER BY updated,id LIMIT ?""",
                 (count,),
             )
@@ -71,7 +80,9 @@ def pending(root, count):
 
 def notify(root, task):
     try:
-        with assignments.store(root) as db:
+        with assignments.inspect_queue(root) as db:
+            if db is None or not assignments.has_table(db, "station_links"):
+                return None
             linked = db.execute(
                 "SELECT 1 FROM station_links WHERE id=?", (task,)
             ).fetchone()

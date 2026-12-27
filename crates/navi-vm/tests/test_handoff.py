@@ -3,6 +3,7 @@
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -10,6 +11,7 @@ from pathlib import Path
 import activity
 import assignments as queue
 import events
+import station
 
 
 class Handoff(unittest.TestCase):
@@ -17,6 +19,47 @@ class Handoff(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+
+    def test_empty_queue_reads_do_not_initialize_files(self):
+        self.assertEqual(queue.recent(self.root, 10), [])
+        with self.assertRaisesRegex(ValueError, "No such assignment"):
+            queue.recent(self.root, 1, "missing")
+        self.assertEqual(station.pending(self.root, 10)["delivered"], [])
+        self.assertIsNone(station.notify(self.root, "missing"))
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_inspection_during_uncommitted_claim(self):
+        tid = queue.enqueue(self.root, "text", "sample", "p")["id"]
+        with queue.store(self.root) as db:
+            db.execute("UPDATE assignments SET state='claimed' WHERE id=?", (tid,))
+            row = queue.recent(self.root, 1, tid)
+            self.assertEqual(row["state"], "queued")
+            self.assertEqual(row["project"], "p")
+            self.assertNotIn("goal", queue.recent(self.root, 1)[0])
+            self.assertEqual(station.pending(self.root, 1)["delivered"], [])
+        self.assertEqual(queue.recent(self.root, 1, tid)["state"], "claimed")
+        with self.assertRaisesRegex(ValueError, "not queued"):
+            queue.claim(self.root, tid, "replacement")
+
+    def test_legacy_queue_reads_and_station_retry(self):
+        tid = queue.enqueue(self.root, "fixture", "", "p")["id"]
+        queue.claim(self.root, tid, "session")
+        queue.finish(self.root, tid, "completed")
+        with queue.store(self.root) as db:
+            db.execute("DROP TABLE station_ack")
+        with patch("station.request", side_effect=OSError("offline")):
+            self.assertEqual(station.pending(self.root, 5)["pending_in_batch"], [tid])
+        with queue.inspect_queue(self.root) as db:
+            self.assertFalse(queue.has_table(db, "station_ack"))
+        with patch("station.request", return_value={"ok": True}) as send:
+            self.assertEqual(station.pending(self.root, 5)["delivered"], [{"ok": True}])
+            self.assertEqual(station.pending(self.root, 5)["delivered"], [])
+            send.assert_called_once_with("p", assignment=tid, state="completed")
+        with queue.store(self.root) as db:
+            db.execute("DROP TABLE station_links")
+        self.assertIsNone(queue.recent(self.root, 1, tid)["project"])
+        with queue.inspect_queue(self.root) as db:
+            self.assertFalse(queue.has_table(db, "station_links"))
 
     def test_single_owner_and_cancel(self):
         root = self.root

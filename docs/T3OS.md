@@ -47,7 +47,7 @@ sudo bash /mnt/navi/setup.sh
 
 ## Assign work from the host
 
-The host orchestrator can persist a task before a VM exists. No model is needed for the queue. The CLI and dashboard list IDs and states without goals. To inspect a single queued goal locally, supply the exact ID returned by enqueue.
+The host orchestrator can persist a task before a VM exists. No model is needed for the queue. The CLI and dashboard list IDs and states without goals. Queue inspection reads committed tasks without creating a database or reserving a write lock. While a worker claims a task, a reader may still see its last committed state. Dispatch checks ownership again inside the write transaction. To inspect a single queued goal locally, supply the exact ID returned by enqueue.
 
 ~~~sh
 ./bin/navid vm enqueue --kind fixture

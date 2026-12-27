@@ -1,9 +1,12 @@
 """Host-side handoff. A claim is never put back in the queue automatically."""
 
 import sqlite3
+import stat
 import time
 import uuid
 from contextlib import closing, contextmanager
+
+import activity
 
 FIXTURE = "Check the local browser fixture"
 
@@ -64,13 +67,44 @@ def enqueue(root, kind, goal, project=None):
     return result
 
 
+@contextmanager
+def inspect_queue(root):
+    """Read committed work without reserving a writer or initializing a database."""
+    path = root / "assignments.sqlite"
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        yield None
+        return
+    if not stat.S_ISREG(mode):
+        raise ValueError("Expected regular assignment database")
+    with activity.reader(path) as db:
+        yield db
+
+
+def has_table(db, name):
+    return (
+        db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+        ).fetchone()
+        is not None
+    )
+
+
 def recent(root, count, tid=None):
-    with store(root) as db:
-        if tid:
-            row = db.execute(
-                "SELECT * FROM assignments LEFT JOIN station_links USING(id) WHERE id=?",
-                (tid,),
-            ).fetchone()
+    with inspect_queue(root) as db:
+        if db is None:
+            if tid is not None:
+                raise ValueError("No such assignment")
+            return []
+        if tid is not None:
+            # Queues predating Station links are upgraded only on a real write.
+            query = (
+                "SELECT * FROM assignments LEFT JOIN station_links USING(id) WHERE id=?"
+                if has_table(db, "station_links")
+                else "SELECT *,NULL AS project FROM assignments WHERE id=?"
+            )
+            row = db.execute(query, (tid,)).fetchone()
             if not row:
                 raise ValueError("No such assignment")
             return dict(row)
