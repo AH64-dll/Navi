@@ -101,3 +101,57 @@ class Host(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "python3-tkinter"),
         ):
             control.commands(["dashboard"])
+
+
+class MiniStorage(unittest.TestCase):
+    def test_doctor_rejects_unhealthy_queue_even_with_free_space(self):
+        import mini
+
+        with (
+            tempfile.TemporaryDirectory() as td,
+            patch.object(control, "ROOT", Path(td) / "queue"),
+            patch.object(mini, "ROOT", Path(td) / "runtime"),
+            patch("preflight._mount_healthy", side_effect=lambda p: p != control.ROOT),
+            patch("preflight._disk", return_value=True),
+            patch("preflight._virsh", return_value=True),
+            patch("control.rust", return_value={}),
+            patch("runtime_watch.check") as baseline,
+        ):
+            result = control.doctor()
+            self.assertTrue(result["mini"]["checks"]["space"])
+            self.assertFalse(result["mini"]["checks"]["storage_healthy"])
+            self.assertFalse(result["mini"]["ready"])
+            baseline.assert_not_called()
+            with self.assertRaisesRegex(RuntimeError, "VM storage"):
+                control.commands(["prepare-mini", "--kernel", "/unused", "--confirm"])
+            self.assertEqual(list(Path(td).iterdir()), [])
+
+    def test_bad_runtime_blocks_preparation_before_lock(self):
+        import mini
+
+        with (
+            tempfile.TemporaryDirectory() as td,
+            patch.object(mini, "ROOT", Path(td) / "runtime"),
+            patch("preflight._mount_healthy", side_effect=lambda p: p != mini.ROOT),
+            patch("preflight.shutil.disk_usage", side_effect=OSError("I/O error")),
+        ):
+            report = mini.ready(storage=Path(td))
+            self.assertFalse(report["checks"]["runtime_healthy"])
+            self.assertFalse(report["checks"]["space"])
+            self.assertFalse(report["ready"])
+            with self.assertRaisesRegex(RuntimeError, "VM storage"):
+                mini.prepare(Path(__file__))
+            self.assertFalse(mini.ROOT.exists())
+
+    def test_baseline_io_failure_preserves_report(self):
+        with (
+            patch("preflight._mount_healthy", return_value=True),
+            patch("preflight._virsh", return_value=True),
+            patch("control.rust", return_value={}),
+            patch("runtime_watch.check", side_effect=OSError("I/O error")),
+        ):
+            report = control.doctor()
+            self.assertEqual(report["runtime_changes"]["baseline"], "unavailable")
+            for result in (report, report["mini"]):
+                self.assertFalse(result["checks"]["storage_healthy"])
+                self.assertFalse(result["ready"])

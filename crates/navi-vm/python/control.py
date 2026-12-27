@@ -75,10 +75,16 @@ def doctor():
     report["checks"]["iso_builder"] = bool(
         shutil.which("xorriso") or find_spec("pycdlib")
     )
-    report["ready"] = all(report["checks"].values())
-    report["mini"] = mini.ready(stats, ROOT)
+    checks = report["checks"]
+    report["runtime_changes"] = {"baseline": "unavailable"}
+    if checks["storage_healthy"]:
+        try:
+            report["runtime_changes"] = runtime_watch.check(ROOT, BIN)
+        except OSError:
+            checks["storage_healthy"] = False
+    report["ready"] = all(checks.values())
+    report["mini"] = mini.ready(stats, ROOT, storage_healthy=checks["storage_healthy"])
     report["resources"] = stats
-    report["runtime_changes"] = runtime_watch.check(ROOT, BIN)
     if BIN.is_file():
         report["advisory_policy"] = rust(
             "policy", data=[usable(stats), 8192, 8192, 0, stats["pressure"], False]
@@ -194,6 +200,7 @@ def commands(args, *, expected_boot=None):
         "fixture",
         "text",
         "mini",
+        "prepare-mini",
         "local",
         "enqueue",
         "plan",

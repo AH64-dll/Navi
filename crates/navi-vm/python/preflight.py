@@ -96,12 +96,12 @@ def require_storage(path):
         )
 
 
-def _disk(root=None):
+def _disk(root=None, minimum=64 * GIB):
     try:
         path = os.path.abspath(root or os.path.expanduser("~/.local/share/navi/t3"))
         while True:
             try:
-                return shutil.disk_usage(path).free >= 64 * GIB
+                return shutil.disk_usage(path).free >= minimum
             except FileNotFoundError:
                 parent = os.path.dirname(path)
                 if parent == path or os.path.islink(path):

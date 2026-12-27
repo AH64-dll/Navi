@@ -8,26 +8,29 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import preflight
 from monitor import sample, usable
 
 ROOT = Path.home() / ".local/share/navi/mini"
 
 
-def ready(stats=None, storage=None):
-    qemu = ROOT / "runtime/usr/bin/qemu-system-x86_64"
-    if not qemu.is_file():
-        qemu = Path("/usr/bin/qemu-system-x86_64")
+def ready(stats=None, storage=None, *, storage_healthy=None):
     storage = Path(storage) if storage is not None else Path.home()
-    while not storage.exists() and storage != storage.parent:
-        storage = storage.parent
-    runtime = ROOT if ROOT.is_dir() else Path.home()
+    if storage_healthy is None:
+        storage_healthy = preflight._mount_healthy(storage)
+    runtime_healthy = preflight._mount_healthy(ROOT)
+    qemu = ROOT / "runtime/usr/bin/qemu-system-x86_64"
+    if not runtime_healthy or not qemu.is_file():
+        qemu = Path("/usr/bin/qemu-system-x86_64")
+    minimum = 128 * 1024**2 + 1
     checks = {
         "qemu": os.access(qemu, os.X_OK),
-        "kernel": (ROOT / "vmlinuz").is_file(),
-        "image": (ROOT / "base.cpio").is_file(),
+        "kernel": runtime_healthy and (ROOT / "vmlinuz").is_file(),
+        "image": runtime_healthy and (ROOT / "base.cpio").is_file(),
         "unprivileged": os.getuid() != 0,
-        "space": min(shutil.disk_usage(storage).free, shutil.disk_usage(runtime).free)
-        > 128 * 1024**2,
+        "storage_healthy": storage_healthy,
+        "runtime_healthy": runtime_healthy,
+        "space": preflight._disk(storage, minimum) and preflight._disk(ROOT, minimum),
         "memory": usable(stats) >= 768,
     }
     return {
@@ -61,6 +64,7 @@ def prepare(kernel):
 
     if not kernel.is_file() or kernel.stat().st_size > 128 * 1024**2:
         raise ValueError("Expected a readable x86-64 Linux kernel")
+    preflight.require_storage(ROOT)
     with exclusive(), exclusive(2):
         with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
             path = Path(tmp)
@@ -94,6 +98,7 @@ def dispatch(vm, root, task, source, confirmed, invoke, slot=1):
 
     if task and not confirmed:
         raise PermissionError("Confirm queued Python execution")
+    preflight.require_storage(ROOT)
     with exclusive(slot):
         marker = marker_path(slot)
         if marker.exists():
