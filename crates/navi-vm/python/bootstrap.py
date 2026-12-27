@@ -1,5 +1,6 @@
-"""Build a per-boot read-only guest seed ISO with xorriso."""
+"""Build a per-boot read-only guest seed ISO with a local ISO builder."""
 
+from importlib.util import find_spec
 import os
 import shutil
 import subprocess
@@ -51,33 +52,50 @@ def setup(out, guest_files):
         return _write_iso(stage, out, "NAVISETUP")
 
 
+def iso_builder():
+    """Report the same backend used for setup and per-boot seed media."""
+    for name in ("xorriso", "genisoimage", "mkisofs"):
+        if executable := shutil.which(name):
+            return os.path.abspath(executable)
+    return "pycdlib" if find_spec("pycdlib") else None
+
+
 def _write_iso(stage, out, label):
+    builder = iso_builder()
+    if not builder:
+        raise RuntimeError(
+            "Guest ISO creation requires xorriso, genisoimage, mkisofs or pycdlib. "
+            "Run navid vm doctor."
+        )
     with tempfile.TemporaryDirectory(dir=out.parent) as td:
         iso = Path(td) / "seed.iso"
-        if shutil.which("xorriso"):
+        if builder != "pycdlib":
+            # Keep personal and project mkisofs defaults out of the guest image.
+            command = [builder]
+            if Path(builder).name == "xorriso":
+                command.extend(["-as", "mkisofs"])
             subprocess.run(
                 [
-                    "xorriso",
-                    "-as",
-                    "mkisofs",
+                    *command,
                     "-R",
                     "-V",
                     label,
                     "-o",
-                    str(iso),
-                    str(stage),
+                    str(iso.absolute()),
+                    str(stage.absolute()),
                 ],
+                cwd=td,
+                env={
+                    "HOME": os.path.abspath(td),
+                    "PATH": os.environ.get("PATH", os.defpath),
+                    "LC_ALL": "C",
+                },
                 check=True,
                 capture_output=True,
                 timeout=45,
             )
         else:
-            try:
-                import pycdlib
-            except ModuleNotFoundError as exc:
-                raise RuntimeError(
-                    "Guest ISO creation requires xorriso or pycdlib. Run navid vm doctor."
-                ) from exc
+            import pycdlib
 
             image = pycdlib.PyCdlib()
             image.new(rock_ridge="1.09", vol_ident=label)

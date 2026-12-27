@@ -12,6 +12,7 @@ from pathlib import Path
 
 import activity
 import assignments
+import bootstrap
 import gate
 import meter
 import mini
@@ -70,11 +71,9 @@ def doctor():
     stats = sample()
     report = probe(ROOT, stats=stats)
     report["checks"]["runtime"] = BIN.is_file() and bool(shutil.which("openssl"))
-    from importlib.util import find_spec
-
-    report["checks"]["iso_builder"] = bool(
-        shutil.which("xorriso") or find_spec("pycdlib")
-    )
+    builder = bootstrap.iso_builder()
+    report["iso_builder"] = Path(builder).name if builder else None
+    report["checks"]["iso_builder"] = bool(report["iso_builder"])
     checks = report["checks"]
     report["runtime_changes"] = {"baseline": "unavailable"}
     if checks["storage_healthy"]:

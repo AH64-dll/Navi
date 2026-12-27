@@ -95,6 +95,52 @@ class Management(unittest.TestCase):
                 "duplicate",
             )
 
+    def test_iso_builder_preference_and_missing_backend(self):
+        candidates = ["xorriso", "genisoimage", "mkisofs"]
+        with (
+            patch(
+                "bootstrap.shutil.which",
+                side_effect=lambda name: "/bin/" + name if name in candidates else None,
+            ),
+            patch("bootstrap.find_spec") as spec,
+        ):
+            while candidates:
+                self.assertEqual(bootstrap.iso_builder(), "/bin/" + candidates[0])
+                candidates.pop(0)
+            spec.assert_not_called()
+            self.assertEqual(bootstrap.iso_builder(), "pycdlib")
+            spec.return_value = None
+            self.assertIsNone(bootstrap.iso_builder())
+            with self.assertRaisesRegex(RuntimeError, "Guest ISO"):
+                bootstrap._write_iso(None, None, "NAVISETUP")
+
+    def test_iso_command_isolation(self):
+        for tool in ("xorriso", "genisoimage", "mkisofs"):
+            with (
+                tempfile.TemporaryDirectory(prefix="iso test ") as tmp,
+                patch("bootstrap.iso_builder", return_value="/bin/" + tool),
+                patch("bootstrap.subprocess.run") as run,
+            ):
+
+                def write_image(args, **options):
+                    self.assertEqual(options["cwd"], options["env"]["HOME"])
+                    self.assertNotIn("MKISOFSRC", options["env"])
+                    self.assertEqual(args[0], "/bin/" + tool)
+                    self.assertEqual(
+                        args[1 : args.index("-R")],
+                        ["-as", "mkisofs"] if tool == "xorriso" else [],
+                    )
+                    Path(args[args.index("-o") + 1]).write_bytes(b"fixture")
+
+                run.side_effect = write_image
+                out = Path(tmp) / "setup.iso"
+                bootstrap._write_iso(Path(tmp), out, "NAVISETUP")
+                self.assertEqual(out.stat().st_mode & 0o777, 0o600)
+
+    @patch("bootstrap.iso_builder", return_value="pycdlib")
+    def test_python_iso_fallback(self, _builder):
+        self.test_setup_volume()
+
     def test_setup_volume(self):
         import pycdlib
 
