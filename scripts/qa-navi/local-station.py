@@ -2,7 +2,8 @@
 Requires approved Linux AF_UNIX. Never starts or stops the user's personal service."""
 import errno,json,os,signal,socket,subprocess as sp,sys,tempfile,time,shutil
 from pathlib import Path
-binary=Path(sys.argv[1]).resolve(strict=True);app=Path(sys.argv[2]).resolve(strict=True)/'apps'/'navi'
+binary=Path(sys.argv[1]).resolve(strict=True)
+app=Path(sys.argv[2]).resolve(strict=True)/'apps'/'navi' if len(sys.argv)>2 else None
 def fail(s):print(json.dumps({'scope':'real isolated_test Linux IPC + CLI ping','result':'BLOCKED','reason':s}));raise SystemExit(2)
 with tempfile.TemporaryDirectory(prefix='navi-station-qa-') as td:
  d=Path(td);home=d/'home';home.mkdir(mode=0o700);data=d/'data';runtime=d/'run';runtime.mkdir(mode=0o700)
@@ -11,7 +12,8 @@ with tempfile.TemporaryDirectory(prefix='navi-station-qa-') as td:
  except PermissionError as e:fail('private Unix socket unavailable: '+str(e))
  tm=shutil.which('tmux')
  if not tm:fail('tmux not installed')
- env={'LANG':'C.UTF-8','PATH':os.path.dirname(tm)+':/usr/bin:/bin','HOME':str(home),'NAVI_ISOLATED':'1','NAVI_RUNTIME_DIR':str(runtime),'NAVI_DATA_DIR':str(data),'NAVI_APP_DIR':str(app),'XDG_RUNTIME_DIR':str(runtime),'XDG_CONFIG_HOME':str(home/'config'),'XDG_CACHE_HOME':str(home/'cache'),'XDG_DATA_HOME':str(home/'data')}
+ env={'LANG':'C.UTF-8','PATH':os.path.dirname(tm)+':/usr/bin:/bin','HOME':str(home),'NAVI_ISOLATED':'1','NAVI_RUNTIME_DIR':str(runtime),'NAVI_DATA_DIR':str(data),'XDG_RUNTIME_DIR':str(runtime),'XDG_CONFIG_HOME':str(home/'config'),'XDG_CACHE_HOME':str(home/'cache'),'XDG_DATA_HOME':str(home/'data')}
+ if app is not None:env['NAVI_APP_DIR']=str(app)
  proc=sp.Popen([str(binary),'serve'],env=env,cwd=d,stdin=sp.DEVNULL,stdout=sp.DEVNULL,stderr=sp.DEVNULL,start_new_session=True)
  try:
   end=time.monotonic()+7;ping=None

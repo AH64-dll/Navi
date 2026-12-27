@@ -4,6 +4,7 @@ import io
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,53 @@ class PrebuiltInstall(unittest.TestCase):
             self.assertIn('remain-on-exit on',(data/'tmux.conf').read_text())
             self.assertFalse((home/'.navi-workspaces').exists())
             self.assertFalse((home/'.config/systemd/user/default.target.wants').exists())
+
+    def test_installed_resources_survive_source_removal_and_repair(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            home = root / "fresh home"
+            data = home / ".local/share/navi"
+            source = root / "extracted"
+            app = source / "apps/navi"
+            shutil.copytree(install.ROOT, app, ignore=shutil.ignore_patterns("node_modules", "target"))
+            shutil.copytree(install.ROOT.parents[1] / "skills", source / "skills")
+            binary = source / "navid"
+            binary.write_bytes(b"test")
+            binary.chmod(0o755)
+            (app / "ui/.env").write_text("private")
+            with (
+                patch.dict(os.environ, {"HOME": str(home)}),
+                patch.object(install, "DATA", data),
+                patch.object(install, "ROOT", app),
+                patch.object(sys, "argv", ["install", "--binary", str(binary)]),
+                redirect_stdout(io.StringIO()),
+            ):
+                install.main()
+                installed = data / "source/apps/navi"
+                version = installed.resolve()
+                install.main()
+                self.assertEqual(version, installed.resolve())
+                self.assertFalse((installed / "ui/.env").exists())
+                (installed / "ui/index.html").write_text("broken")
+                install.main()
+                self.assertEqual((installed / "ui/index.html").read_bytes(),
+                                 (app / "ui/index.html").read_bytes())
+                repaired = installed.resolve()
+                self.assertNotEqual(repaired, version)
+                install.main()
+                self.assertEqual(installed.resolve(), repaired)
+                binary.write_bytes(b"bad update")
+                (app / "station_launcher.py").unlink()
+                with self.assertRaises(ValueError):
+                    install.main()
+                self.assertEqual((data / "bin/navid").read_bytes(), b"test")
+            source.rename(root / "moved")
+            self.assertTrue((data / "bin/skills/sites/INDEX.tsv").is_file())
+            self.assertTrue((installed / "scripts/workspace_browser.py").is_file())
+            self.assertTrue((installed / "station_launcher.py").is_file())
+            for path in (home / ".local/bin/navi", home / ".config/systemd/user/navi-station.service"):
+                self.assertIn(str(installed), path.read_text())
+                self.assertNotIn(str(source), path.read_text())
 
     def test_full_bundle_install_preserves_guest_modes_and_upgrades_in_place(self):
         with tempfile.TemporaryDirectory() as directory:

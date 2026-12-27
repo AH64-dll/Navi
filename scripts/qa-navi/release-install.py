@@ -32,6 +32,22 @@ assert not calls"""
    assert (home/'.local/bin/navi-connect').is_file()
  cli=home/'.local/bin/navid';assert cli.resolve()==home/'.local/share/navi/bin/navid' and digest(cli)==digest(exe)
  version=sp.run([str(cli),'--version'],env=env,cwd=d,timeout=5,capture_output=True,text=True);assert version.returncode==0 and version.stdout.startswith('navid ')
+ data=home/'.local/share/navi'
+ installed=data/'source/apps/navi'
+ for path in (installed/'ui/index.html',installed/'station_launcher.py',installed/'scripts/workspace.py',data/'bin/skills/sites/INDEX.tsv'):
+  assert path.is_file() and path.resolve().is_relative_to(data),path
+ assert str(installed) in (home/'.local/bin/navi-station').read_text()
+ assert str(installed) in (home/'.config/systemd/user/navi-station.service').read_text()
+ skills=json.loads(sp.check_output([cli,'skills'],cwd=d,env=env,text=True,timeout=10))
+ assert skills['platform'] and skills['sites']
+ if a.full and shutil.which('tmux'):
+  sp.run([sys.executable,'-B',str(Path(__file__).resolve().with_name('local-station.py')),str(cli)],env=env,cwd=d,check=True,capture_output=True,timeout=20)
+ if a.full and '--vm' in extra:
+  snapshot=json.loads(sp.check_output([cli,'vm','telemetry'],cwd=d,env=env,text=True,timeout=10))
+  assert snapshot['cpu_count']>=1
+ if shutil.which('desktop-file-validate'):
+  for entry in (home/'.local/share/applications').glob('navi*.desktop'):
+   sp.run(['desktop-file-validate',str(entry)],env=env,cwd=d,check=True,capture_output=True,timeout=5)
  units=home/'.config/systemd/user';st=(units/'navi-station.service').read_text();tm=(units/'navi-terminals.service').read_text()
  assert 'Requires=navi-terminals.service' in st and 'navi-opencode.service' not in st
  assert ' -D -f ' in tm and 'terminals.sock' in tm and 'ExecStart=' in tm
@@ -42,5 +58,5 @@ assert not calls"""
  import shlex
  exec_line=next(l.split('=',1)[1] for l in desktop.splitlines() if l.startswith('Exec='))
  words=shlex.split(exec_line);shortcut=len(words)==1 and Path(words[0]).is_file()
- print(json.dumps({'actual_binary_sha256':digest(exe),'version':version.stdout.strip(),'no_installer_network_or_processes':True,'no_sandbox_profile':True,'no_autoenabled_units':True,'dedicated_tmux_unit_exists':True,'absent_opencode_not_required':True,'scoped_native_manifest':True,'desktop_shortcut_handles_space_in_HOME':shortcut,'ready_to_launch_from_menu_in_spaced_home':shortcut},indent=2))
+ print(json.dumps({'actual_binary_sha256':digest(exe),'version':version.stdout.strip(),'no_installer_network_or_processes':True,'no_sandbox_profile':True,'no_autoenabled_units':True,'dedicated_tmux_unit_exists':True,'absent_opencode_not_required':True,'scoped_native_manifest':True,'desktop_shortcut_handles_space_in_HOME':shortcut,'resources_under_installed_home':True,'installed_skills_loaded':True,'installed_daemon_autodiscovery':bool(a.full and shutil.which('tmux'))},indent=2))
  if not shortcut:sys.exit(1)

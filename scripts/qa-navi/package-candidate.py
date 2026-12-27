@@ -31,7 +31,7 @@ def main():
         if typ!=b'blob' or mode not in (b'100644',b'100755'): continue
         if name.startswith(('apps/navi/evidence/','apps/navi/plans/','apps/navi/docs/station.jpg')): continue
         keep=name in ('LICENSE','Cargo.toml','Cargo.lock','README.md','README-legacy-pi.md','tsconfig.base.json')
-        keep|=name.startswith(('crates/','apps/navi/','packages/navi/browser/content/','packages/navi/src/protocol/','scripts/qa-navi/','.github/workflows/ci.yml'))
+        keep|=name.startswith(('skills/','crates/','apps/navi/','packages/navi/browser/content/','packages/navi/src/protocol/','scripts/qa-navi/','.github/workflows/ci.yml'))
         keep|=name.startswith(('scripts/smoke-native-stream','scripts/qa-native-stream'))
         if not keep:continue
         data=shell('git','-C',str(r),'cat-file','blob',oid.decode())

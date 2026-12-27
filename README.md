@@ -10,13 +10,15 @@ See [orchestration](docs/ORCHESTRATION.md) for reviewed batches, local GPU infer
 
 ## Start the Linux build
 
-On x86-64 Linux with glibc 2.39 or newer, extract the archive and keep the folder in place. From that folder you can try Connect immediately.
+On x86-64 Linux with glibc 2.39 or newer, extract the archive. From that folder you can try Connect immediately.
 
 ```sh
 ./bin/navid connect
 ```
 
-For a per-user installation, run `bash install-navi.sh`. This adds **Navi Station** and **Navi Connect** to the application menu. It also installs `~/.local/bin/navid` and `~/.local/bin/navi-connect`. The installer can replace an existing Navi installation. Back up any setup you want to keep before upgrading. Launching Connect reuses Anu data from `~/.anu-bot` by default, including linked channels. To try an empty profile, run `./bin/navid connect --data-dir "$HOME/.navi-connect-trial"`.
+For a per-user installation, run `bash install-navi.sh`. The installer copies Station, its workspace helpers and bundled skills into `~/.local/share/navi`. Launchers installed from this revision work after the extracted folder is moved. **Keep the folder for the original v0.2.0 GitHub release**, whose installer still uses it.
+
+Installation adds **Navi Station** and **Navi Connect** to the application menu. It also installs `~/.local/bin/navid` and `~/.local/bin/navi-connect`. The installer can replace an existing Navi installation. Back up any setup you want to keep before upgrading. Launching Connect reuses Anu data from `~/.anu-bot` by default, including linked channels. To try an empty profile, run `./bin/navid connect --data-dir "$HOME/.navi-connect-trial"`.
 
 Connect uses the default browser. Run `navid connect --no-open` to print its loopback URL instead. Station needs Python 3, GTK 3 with PyGObject, WebKit2GTK 4.1, tmux and a systemd user session. Sandbox additionally requires functioning unprivileged Bubblewrap namespaces. [Station workspace details](apps/navi/docs/linux-workspaces.md)
 

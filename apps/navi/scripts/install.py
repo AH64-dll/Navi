@@ -38,6 +38,106 @@ def install_executable(source, path):
     put_file(path, emit, 0o755)
 
 
+def stage_resources():
+    """Prepare a local runtime before replacing any launcher or executable."""
+    import hashlib
+
+    skills = ROOT.parents[1] / "skills"
+    files = {}
+    app = Path("apps/navi")
+    for name in (
+        "station_launcher.py", "sandbox_window.py", "station_ipc.py", "window.py",
+        "scripts/workspace.py", "scripts/workspace_browser.py",
+        "scripts/workspace_guest_browser.py", "scripts/workspace_practice.py",
+        "scripts/workspace_window.py",
+    ):
+        files[app / name] = ROOT / name
+    for folder, dest in (
+        (ROOT / "ui", app / "ui"), (ROOT / "browser", app / "browser"),
+        (ROOT / "config", app / "config"), (skills, Path("skills")),
+    ):
+        if folder.is_symlink() or not folder.is_dir():
+            raise ValueError(f"Missing or linked runtime directory: {folder}")
+        for source in sorted(folder.rglob("*")):
+            relative = source.relative_to(folder)
+            if any(part.startswith(".") or part in {"__pycache__", "node_modules"}
+                   for part in relative.parts):
+                continue
+            if source.is_symlink():
+                raise ValueError(f"Linked runtime resource: {source}")
+            if source.is_file() and source.suffix not in {".pyc", ".bak", ".sqlite", ".db"}:
+                files[dest / relative] = source
+    if not any(path.is_relative_to("skills/platform") for path in files):
+        raise ValueError("Missing platform skills")
+    for name in (
+        "apps/navi/ui/index.html", "apps/navi/ui/station.js",
+        "apps/navi/browser/manifest.json", "apps/navi/config/personas.json",
+        "skills/sites/INDEX.tsv",
+    ):
+        if Path(name) not in files:
+            raise ValueError(f"Missing runtime resource: {name}")
+
+    for target in (DATA / "source", DATA / "bin/skills"):
+        if target.exists() and not target.is_symlink():
+            raise ValueError(f"Refusing to replace unmanaged resources: {target}")
+    resources = DATA / "resources"
+    resources.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if resources.is_symlink():
+        raise ValueError("Refusing linked runtime directory")
+    digest = hashlib.sha256()
+    payload = {}
+    for relative, source in sorted(files.items()):
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f"Invalid runtime resource: {source}")
+        data = source.read_bytes()
+        mode = 0o755 if source.stat().st_mode & 0o111 else 0o644
+        digest.update(os.fsencode(relative) + b"\0" + mode.to_bytes(2, "big"))
+        digest.update(hashlib.sha256(data).digest())
+        payload[relative] = (data, mode)
+
+    def matches(candidate):
+        if candidate.is_symlink() or not candidate.is_dir():
+            return False
+        seen = set()
+        for path in candidate.rglob("*"):
+            if path.is_symlink():
+                return False
+            if path.is_dir():
+                continue
+            relative = path.relative_to(candidate)
+            if relative not in payload or not path.is_file():
+                return False
+            data, mode = payload[relative]
+            if (path.stat().st_mode & 0o777) != mode or path.read_bytes() != data:
+                return False
+            seen.add(relative)
+        return seen == payload.keys()
+
+    # Reuse intact snapshots. A repaired copy must never modify a running app.
+    key = digest.hexdigest()
+    for candidate in resources.glob(key + "*"):
+        if matches(candidate):
+            return candidate
+    with tempfile.TemporaryDirectory(dir=resources) as tmp:
+        tree = Path(tmp) / "source"
+        for relative, (data, mode) in payload.items():
+            output = tree / relative
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_bytes(data)
+            output.chmod(mode)
+        version = resources / (key + "-" + Path(tmp).name)
+        tree.rename(version)
+    return version
+
+
+def publish_resources(version):
+    with tempfile.TemporaryDirectory(dir=DATA) as tmp:
+        link = Path(tmp) / "current"
+        link.symlink_to(version, target_is_directory=True)
+        link.replace(DATA / "source")
+    return DATA / "source/apps/navi"
+
+
 def desktop_exec(path):
     """One literal executable token: argv escaping, then Desktop Entry escaping."""
     text = str(path)
@@ -115,6 +215,9 @@ def main():
     for extra in (args.companion, args.tunnel, args.vm):
         if extra and not (extra.is_file() and os.access(extra, os.X_OK)):
             parser.error(f"Expected an executable file at {extra}")
+    if args.binary and not (args.binary.is_file() and os.access(args.binary, os.X_OK)):
+        parser.error("--binary must point to an executable navid from your release")
+    version = stage_resources()
     binary = DATA / "bin/navid"
     if args.binary is None:
         # A source build cannot reuse another local user's predictable /tmp
@@ -130,10 +233,7 @@ def main():
             install_executable(target / "release/navi-vm", binary.with_name("navi-vm"))
             install_executable(target / "release/anu-bot", binary.with_name("anu-bot"))
     else:
-        source = args.binary.resolve()
-        if not source.is_file() or not os.access(source, os.X_OK):
-            parser.error("--binary must point to an executable navid from your release")
-        install_executable(source, binary)
+        install_executable(args.binary.resolve(), binary)
     if args.vm:
         install_executable(args.vm.resolve(), binary.with_name("navi-vm"))
     if args.vm or args.binary is None:
@@ -165,12 +265,11 @@ def main():
         install_executable(args.companion.resolve(), binary.with_name("anu-bot"))
     if args.tunnel:
         install_executable(args.tunnel.resolve(), binary.with_name("cloudflared"))
-    skills = ROOT.parents[1] / "skills"
-    if skills.is_dir():
-        with tempfile.TemporaryDirectory(prefix=".skills-", dir=binary.parent) as td:
-            link = Path(td) / "skills"
-            link.symlink_to(skills, target_is_directory=True)
-            link.replace(binary.with_name("skills"))
+    app = publish_resources(version)
+    with tempfile.TemporaryDirectory(prefix=".skills-", dir=binary.parent) as td:
+        link = Path(td) / "skills"
+        link.symlink_to(DATA / "source/skills", target_is_directory=True)
+        link.replace(binary.with_name("skills"))
     if binary.with_name("anu-bot").is_file():
         connect = Path.home() / ".local/bin/navi-connect"
         write(connect, "#!/bin/sh\nexec " + shlex.quote(str(binary)) + ' connect "$@"\n', True)
@@ -179,8 +278,8 @@ def main():
               f"Exec={desktop_exec(connect)}\nTerminal=false\nCategories=Network;Utility;\n")
     launcher = Path.home() / ".local/bin/navi-station"
     script = ("#!/bin/sh\n"
-              f"export NAVI_APP_DIR={shlex.quote(str(ROOT))}\n"
-              f"exec /usr/bin/python3 -B {shlex.quote(str(ROOT / 'station_launcher.py'))}\n")
+              f"export NAVI_APP_DIR={shlex.quote(str(app))}\n"
+              f"exec /usr/bin/python3 -B {shlex.quote(str(app / 'station_launcher.py'))}\n")
     write(launcher, script, True)
     write(Path.home() / ".local/bin/navi", script, True)
     # The assistant's prompt and the help text call `navid` by name from any shell.
@@ -214,7 +313,7 @@ def main():
     write(Path.home() / ".config/systemd/user/navi-terminals.service",
           terminals_unit(shutil.which("tmux", path=tool_path) or "/usr/bin/tmux", DATA))
     write(Path.home() / ".config/systemd/user/navi-station.service",
-          station_unit(ROOT, binary, user_default, with_opencode=Path(opencode).is_file()))
+          station_unit(app, binary, user_default, with_opencode=Path(opencode).is_file()))
     write(Path.home() / ".local/share/applications/navi-station.desktop", f"[Desktop Entry]\nType=Application\nName=Navi Station\nComment=Local voice and terminal orchestration\nExec={desktop_exec(launcher)}\nTerminal=false\nCategories=Development;Utility;\nStartupWMClass=navi-station\n")
     # Installing on a headless box or before logging in must not start or enable
     # a personal user service. Its unit is reloaded when This PC is first opened.
