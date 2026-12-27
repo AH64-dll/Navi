@@ -200,6 +200,7 @@ def commands(args, *, expected_boot=None):
         "text",
         "mini",
         "prepare-mini",
+        "reset",
         "local",
         "enqueue",
         "plan",
@@ -482,6 +483,7 @@ def commands(args, *, expected_boot=None):
                 )
             rust("recover", session)
             assignments.reconcile(ROOT, session)
+            require_storage(session)
             for name in ("guest.iso", "run.qcow2"):
                 (session / name).unlink(missing_ok=True)
             for d in ("host", "guest"):
