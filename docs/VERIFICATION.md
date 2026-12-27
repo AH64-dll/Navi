@@ -91,7 +91,7 @@ renderer fallback. The cancellation fixture observed the client closing the
 pending HTTP connection. The earlier fixture launched a shell too quickly to
 exercise cancellation reliably. Shell launch is tested separately.
 
-The saved 1440×920, 1280×720 and 960×640 layout reports passed the layout
-assertions on replay after the test runner was interrupted. These checks cover
-software rendering on one Fedora host. The T3 OS hourly pilot remains incomplete
-after a storage error, as recorded in [T3 OS](T3OS.md).
+After the interrupted run, the full isolated layout test completed with exit
+code 0 at 1440×920, 1280×720 and 960×640. It used the installed daemon and
+software rendering on one Fedora host. The separate [T3 OS](T3OS.md) hourly
+pilot still needs a full two-day result.
