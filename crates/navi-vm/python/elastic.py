@@ -105,8 +105,9 @@ def monitor(vm, rust):
                 if tree.find("./devices/memory[@model='virtio-mem']") is not None
                 else (0, 0, 0)
             )
-            available = usable()
-            pressure = sample()["pressure"] or available < 4096
+            stats = sample()
+            available = usable(stats)
+            pressure = stats["pressure"] or available < 4096
             pending = requested != current
             now = time.monotonic()
             if pending or pressure:

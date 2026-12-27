@@ -16,7 +16,8 @@ def _psi(path):
     try:
         line = next(row for row in _read(path).splitlines() if row.startswith("some "))
         tok = next(t for t in line.split() if t.startswith("avg10="))
-        return float(tok[6:])
+        value = float(tok[6:])
+        return value if 0 <= value <= 100 else None
     except (StopIteration, ValueError):
         return None
 
@@ -40,20 +41,60 @@ def _available_mib():
     return _meminfo_mib("MemAvailable:")
 
 
+def _memory_limit():
+    """Return the cgroup v2 limit/current pair with least remaining space."""
+    root = Path("/sys/fs/cgroup")
+    group = next(
+        (
+            row[3:]
+            for row in _read("/proc/self/cgroup").splitlines()
+            if row.startswith("0::/")
+        ),
+        "/",
+    )
+    if ".." in group.split("/"):
+        return 0, 0
+    directory = root / group.lstrip("/")
+    leaf = directory
+    best = (-1, -1)
+    while True:
+        raw = _read(directory / "memory.max").strip()
+        if raw and raw != "max":
+            current = _int(directory / "memory.current")
+            if not raw.isdigit() or current < 0:
+                return 0, 0
+            limit = int(raw)
+            if best[0] < 0 or limit - current < best[0] - best[1]:
+                best = limit, current
+        if directory == root:
+            return best if best[0] >= 0 else (-1, _int(leaf / "memory.current"))
+        directory = directory.parent
+
+
+def cpu_count():
+    try:
+        return len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        return os.cpu_count() or 1
+
+
 def sample():
+    limit, current = _memory_limit()
     pressure = [_psi(f"/proc/pressure/{kind}") for kind in ("memory", "cpu", "io")]
     return {
         "available_mib": _available_mib(),
-        "pressure": any(value is None or value > 10.0 for value in pressure),
+        "pressure": any(value is None or not 0 <= value <= 10.0 for value in pressure),
         "io_pressure_avg10": pressure[2],
-        "cpu_count": os.cpu_count() or 0,
-        "memory_current": _int("/sys/fs/cgroup/memory.current"),
-        "memory_max": _int("/sys/fs/cgroup/memory.max"),
+        "psi_avg10": dict(zip(("memory", "cpu", "io"), pressure)),
+        "cpu_count": cpu_count(),
+        "memory_current": current,
+        "memory_max": limit,
     }
 
 
-def usable():
-    current = sample()
+def usable(current=None):
+    if current is None:
+        current = sample()
     available = current["available_mib"]
     if current["memory_max"] >= 0:
         if current["memory_current"] < 0:
@@ -146,18 +187,18 @@ def _nvidia_gpus():
 
 def telemetry():
     """Read-only host resource, PSI, power-supply and GPU telemetry snapshot."""
-    psi = {kind: _psi(f"/proc/pressure/{kind}") for kind in ("cpu", "memory", "io")}
+    stats = sample()
     try:
         load_1m = round(os.getloadavg()[0], 2)
     except OSError:
         load_1m = None
     return {
-        "available_mib": _available_mib(),
-        "usable_mib": usable(),
+        "available_mib": stats["available_mib"],
+        "usable_mib": usable(stats),
         "total_mib": _meminfo_mib("MemTotal:"),
-        "pressure": any(value is None or value > 10.0 for value in psi.values()),
-        "psi_avg10": psi,
-        "cpu_count": os.cpu_count() or 0,
+        "pressure": stats["pressure"],
+        "psi_avg10": stats["psi_avg10"],
+        "cpu_count": stats["cpu_count"],
         "loadavg_1m": load_1m,
         "power": _power_sensors(),
         "gpus": _nvidia_gpus(),

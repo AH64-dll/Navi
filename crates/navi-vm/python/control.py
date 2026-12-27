@@ -18,8 +18,8 @@ import mini
 import station
 import runtime_watch
 from machine import Machine
-from monitor import sample, telemetry, usable
-from preflight import probe
+from monitor import cpu_count, sample, telemetry, usable
+from preflight import probe, require_storage
 
 
 def storage_root():
@@ -67,9 +67,8 @@ def rust(*args, data=None, timeout=15):
 
 
 def doctor():
-    report = probe(ROOT)
     stats = sample()
-    report["checks"]["memory_budget"] = usable() >= 12288
+    report = probe(ROOT, stats=stats)
     report["checks"]["runtime"] = BIN.is_file() and bool(shutil.which("openssl"))
     from importlib.util import find_spec
 
@@ -77,12 +76,12 @@ def doctor():
         shutil.which("xorriso") or find_spec("pycdlib")
     )
     report["ready"] = all(report["checks"].values())
-    report["mini"] = mini.ready()
+    report["mini"] = mini.ready(stats)
     report["resources"] = stats
     report["runtime_changes"] = runtime_watch.check(ROOT, BIN)
     if BIN.is_file():
         report["advisory_policy"] = rust(
-            "policy", data=[usable(), 8192, 8192, 0, stats["pressure"], False]
+            "policy", data=[usable(stats), 8192, 8192, 0, stats["pressure"], False]
         )
     return report
 
@@ -167,7 +166,7 @@ def commands(args, *, expected_boot=None):
     parser.add_argument(
         "--extra-gib", type=int, default=0, choices=range(0, 257), metavar="0..256"
     )
-    parser.add_argument("--cpus", type=int, default=4)
+    parser.add_argument("--cpus", type=int, default=min(4, cpu_count()))
     parser.add_argument(
         "--daily-limit",
         type=int,
@@ -186,6 +185,20 @@ def commands(args, *, expected_boot=None):
     )
     parser.add_argument("--slot", type=int, choices=(1, 2), help="Mini worker number")
     opts = parser.parse_args(args)
+    if opts.command in (
+        "start",
+        "install",
+        "configure",
+        "seal",
+        "dispatch",
+        "fixture",
+        "text",
+        "mini",
+        "local",
+        "enqueue",
+        "plan",
+    ):
+        require_storage(ROOT)
     if opts.model is not None and opts.command != "local":
         parser.error("--model requires local")
     if opts.command in ("local", "recover-local"):
@@ -288,7 +301,50 @@ def commands(args, *, expected_boot=None):
     if c == "doctor":
         return doctor()
     if c == "dashboard":
-        import ui
+        try:
+            import ui
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("tkinter", "_tkinter"):
+                raise
+            # Fedora splits Tk from Python. Only use an already installed
+            # managed interpreter, without project discovery or downloads.
+            hint = "Dashboard requires Tk. Install python3-tkinter (Fedora) or python3-tk (Debian/Ubuntu)."
+            try:
+                python = subprocess.check_output(
+                    [
+                        "uv",
+                        "--offline",
+                        "--no-config",
+                        "python",
+                        "find",
+                        "--managed-python",
+                        ">=3.11",
+                    ],
+                    cwd="/",
+                    text=True,
+                    timeout=5,
+                    stderr=subprocess.DEVNULL,
+                ).strip()
+                subprocess.run(
+                    [python, "-I", "-B", "-c", "import tkinter"],
+                    check=True,
+                    timeout=5,
+                    stderr=subprocess.DEVNULL,
+                )
+            except (OSError, subprocess.SubprocessError):
+                raise RuntimeError(hint) from None
+            os.execv(
+                python,
+                [
+                    python,
+                    "-I",
+                    "-B",
+                    "-c",
+                    "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module('control',run_name='__main__')",
+                    str(Path(__file__).resolve().parent),
+                    "dashboard",
+                ],
+            )
 
         ui.show(lambda args: json.dumps(commands(args), indent=2))
         return
@@ -383,6 +439,8 @@ def commands(args, *, expected_boot=None):
                 raise RuntimeError("Run doctor first")
             return vm.install(opts.iso.absolute())
         if c == "start":
+            if not 1 <= opts.cpus <= min(128, cpu_count()):
+                raise ValueError("Requested CPUs exceed available CPU affinity")
             if vm.active.exists():
                 raise RuntimeError("Reset previous session first")
             if not doctor()["ready"]:

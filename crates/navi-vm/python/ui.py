@@ -1,3 +1,4 @@
+import os
 import queue
 import threading
 import tkinter as tk
@@ -23,6 +24,21 @@ def show(invoke):
     root.grid_columnconfigure(0, weight=1)
     jobs, results = queue.Queue(maxsize=1), queue.Queue()
 
+    # Tk on Linux can wait on a pipe instead of waking every 100 ms when idle.
+    reader, writer = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+    wake_lock = threading.Lock()
+    closed = False
+
+    def publish(value):
+        with wake_lock:
+            if closed:
+                return
+            results.put(value)
+            try:
+                os.write(writer, b"x")
+            except BlockingIOError:
+                pass  # A pending wakeup already covers this result.
+
     def worker():
         while True:
             cmd = jobs.get()
@@ -32,9 +48,9 @@ def show(invoke):
                     import json
 
                     value = format_usage(json.loads(value))
-                results.put(value)
+                publish(value)
             except Exception as exc:
-                results.put(f"error: {exc}")
+                publish(f"error: {exc}")
 
     threading.Thread(target=worker, daemon=True).start()
 
@@ -43,15 +59,16 @@ def show(invoke):
             import json
 
             value = invoke([cmd, "--slot", slot] if cmd == "stop-mini" else [cmd])
-            results.put(
+            publish(
                 value
                 if cmd in ("stop", "stop-mini")
                 else format_usage(json.loads(value))
             )
         except Exception as exc:
-            results.put(str(exc))
+            publish(str(exc))
 
-    def pump():
+    def pump(fd, _mask):
+        os.read(fd, 4096)
         try:
             while True:
                 result = results.get_nowait()
@@ -61,16 +78,15 @@ def show(invoke):
                 out.see(tk.END)
         except queue.Empty:
             pass
-        root.after(100, pump)
 
     slot_var = tk.StringVar(root, value="1")
     busy = set()
 
     def run_mini(args, slot):
         try:
-            results.put(f"Mini {slot}: {invoke(args)}")
+            publish(f"Mini {slot}: {invoke(args)}")
         except Exception as exc:
-            results.put(f"Mini {slot}: {exc}")
+            publish(f"Mini {slot}: {exc}")
         finally:
             busy.discard(slot)
 
@@ -82,7 +98,7 @@ def show(invoke):
             return
         if cmd == "mini":
             if slot in busy:
-                results.put(f"Mini {slot} is busy.")
+                publish(f"Mini {slot} is busy.")
                 return
             tid = simpledialog.askstring("Mini", "Queued Python task ID", parent=root)
             if not tid:
@@ -109,14 +125,14 @@ def show(invoke):
                 ).start()
                 return
             except Exception as exc:
-                results.put(str(exc))
+                publish(str(exc))
                 return
         if cmd in ("pause", "stop", "stop-mini"):
             threading.Thread(target=urgent, args=(cmd, slot), daemon=True).start()
         elif not jobs.full():
             jobs.put_nowait(cmd)
         else:
-            results.put("Busy. Retry after the current request finishes.")
+            publish("Busy. Retry after the current request finishes.")
 
     bar = tk.Frame(root, bg="#0a192f")
     bar.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 0))
@@ -168,8 +184,8 @@ def show(invoke):
             relief="flat",
             padx=10,
             pady=6,
-        ).grid(row=0, column=i, sticky="ew", padx=4)
-        actions.grid_columnconfigure(i, weight=1)
+        ).grid(row=i // 5, column=i % 5, sticky="ew", padx=4, pady=2)
+        actions.grid_columnconfigure(i % 5, weight=1)
     out = tk.Text(
         root,
         bg="#112240",
@@ -182,6 +198,13 @@ def show(invoke):
         pady=10,
     )
     out.grid(row=2, column=0, sticky="nsew", padx=10, pady=10)
-    submit("usage")
-    pump()
-    root.mainloop()
+    root.tk.createfilehandler(reader, tk.READABLE, pump)
+    try:
+        submit("usage")
+        root.mainloop()
+    finally:
+        with wake_lock:
+            closed = True
+            root.tk.deletefilehandler(reader)
+            os.close(reader)
+            os.close(writer)

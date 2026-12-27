@@ -47,7 +47,8 @@ def device(model):
         if f.read(4) != b"GGUF":
             raise ValueError("Expected GGUF")
     size = (model.stat().st_size + 1048575) // 1048576
-    if monitor.sample()["pressure"] or monitor.usable() < size + 4096:
+    stats = monitor.sample()
+    if stats["pressure"] or monitor.usable(stats) < size + 4096:
         raise InsufficientHeadroom("Insufficient host headroom")
     result = subprocess.run(
         [RUNTIME, "--list-devices"],

@@ -8,12 +8,12 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from monitor import usable
+from monitor import cpu_count, usable
 
 ROOT = Path.home() / ".local/share/navi/mini"
 
 
-def ready():
+def ready(stats=None):
     qemu = ROOT / "runtime/usr/bin/qemu-system-x86_64"
     if not qemu.is_file():
         qemu = Path("/usr/bin/qemu-system-x86_64")
@@ -23,7 +23,7 @@ def ready():
         "image": (ROOT / "base.cpio").is_file(),
         "unprivileged": os.getuid() != 0,
         "space": shutil.disk_usage(Path.home()).free > 128 * 1024**2,
-        "memory": usable() >= 768,
+        "memory": usable(stats) >= 768,
     }
     return {
         "ready": all(checks.values()),
@@ -98,7 +98,7 @@ def dispatch(vm, root, task, source, confirmed, invoke, slot=1):
             if marker_path(3 - slot).exists() and (
                 usable() < 1536
                 or shutil.disk_usage(ROOT).free < 256 * 1024**2
-                or (os.cpu_count() or 1) < 2
+                or cpu_count() < 2
             ):
                 raise RuntimeError("Insufficient resources for concurrent Mini guests")
             generation = uuid.uuid4().hex

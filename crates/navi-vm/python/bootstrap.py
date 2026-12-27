@@ -72,7 +72,12 @@ def _write_iso(stage, out, label):
                 timeout=45,
             )
         else:
-            import pycdlib
+            try:
+                import pycdlib
+            except ModuleNotFoundError as exc:
+                raise RuntimeError(
+                    "Guest ISO creation requires xorriso or pycdlib. Run navid vm doctor."
+                ) from exc
 
             image = pycdlib.PyCdlib()
             image.new(rock_ridge="1.09", vol_ident=label)

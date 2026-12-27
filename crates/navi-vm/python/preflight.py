@@ -1,10 +1,13 @@
 import fcntl
 import json
 import os
+from pathlib import Path
 import platform
 import shutil
 import socket
 import subprocess
+
+import monitor
 
 GIB = 1024**3
 
@@ -43,15 +46,54 @@ def _vsock():
         return False
 
 
-def _mem():
+def _mount_healthy(path):
+    # ext4 can advertise emergency_ro while statvfs still reports writable.
     try:
-        with open("/proc/meminfo") as f:
-            for line in f:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) >= 12 * 1024 * 1024  # KiB
-    except (OSError, ValueError):
-        pass
+        path = Path(path)
+        while True:
+            try:
+                fd = os.open(path, os.O_PATH | os.O_DIRECTORY)
+                break
+            except FileNotFoundError:
+                if path == path.parent or path.is_symlink():
+                    return False
+                path = path.parent
+        try:
+            info = Path(f"/proc/self/fdinfo/{fd}").read_text()
+            mount_id = next(
+                line.split()[1]
+                for line in info.splitlines()
+                if line.startswith("mnt_id:")
+            )
+        finally:
+            os.close(fd)
+        if os.statvfs(path).f_flag & os.ST_RDONLY or not os.access(path, os.W_OK):
+            return False
+        with open("/proc/self/mountinfo") as mounts:
+            for row in mounts:
+                if row.split(maxsplit=1)[0] != mount_id:
+                    continue
+                fs, _, options = row.split(" - ", 1)[1].split()
+                if {"ro", "emergency_ro"} & set(options.split(",")):
+                    return False
+                if fs == "ext4":
+                    key = row.split()[2]
+                    name = Path("/sys/dev/block", key).resolve(strict=True).name
+                    return (
+                        Path("/sys/fs/ext4", name, "errors_count").read_text().strip()
+                        == "0"
+                    )
+                return True
+    except (OSError, IndexError, ValueError, StopIteration):
+        return False
     return False
+
+
+def require_storage(path):
+    if not _mount_healthy(path):
+        raise RuntimeError(
+            "VM storage unavailable, read-only or reporting filesystem errors. Check the volume before retrying."
+        )
 
 
 def _disk(root=None):
@@ -69,7 +111,10 @@ def _disk(root=None):
         return False
 
 
-def probe(root=None):
+def probe(root=None, *, stats=None):
+    root = root or Path.home() / ".local/share/navi/t3"
+    if stats is None:
+        stats = monitor.sample()
     checks = {
         "linux_x86_64": platform.system() == "Linux" and platform.machine() == "x86_64",
         "kvm_api_version_12": _kvm(),
@@ -78,7 +123,9 @@ def probe(root=None):
         "qemu_binaries": all(
             shutil.which(b) for b in ("qemu-system-x86_64", "qemu-img")
         ),
-        "mem_available_12gib": _mem(),
+        "mem_available_12gib": stats["available_mib"] >= 12288,
+        "memory_budget": monitor.usable(stats) >= 12288,
+        "storage_healthy": _mount_healthy(root),
         "disk_free_64gib": _disk(root),
     }
     return {"ready": all(checks.values()), "checks": checks}

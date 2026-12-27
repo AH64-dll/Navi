@@ -15,6 +15,7 @@ from domain import domain
 from elastic import elastic
 from overlay import create_disk, overlay
 from preflight import probe
+from monitor import cpu_count
 
 
 class Machine:
@@ -30,7 +31,12 @@ class Machine:
         self.active = self.root / "active"
 
     def lock(self):
-        lock = (self.root / "manager.lock").open("a")
+        # Reuse the existing lock even after a read-only remount so stop still works.
+        path = self.root / "manager.lock"
+        try:
+            lock = path.open("rb")
+        except FileNotFoundError:
+            lock = path.open("a")
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return lock
 
@@ -61,7 +67,7 @@ class Machine:
             self.run("destroy", uid)
         return bool(uid)
 
-    def boot(self, disk, iso, install, network, configure=False, extra=0, cpus=4):
+    def boot(self, disk, iso, install, network, configure=False, extra=0, cpus=None):
         if self.status():
             raise RuntimeError("Already running")
         if not probe(self.root)["ready"]:
@@ -76,7 +82,9 @@ class Machine:
         uid = str(uuid.uuid4())
         cid = secrets.randbelow(2**30) + 3
         tree = ET.fromstring(domain("navi-" + uid, uid, disk, iso, cid, install))
-        if not 1 <= cpus <= min(128, os.cpu_count() or 1) and cpus != 4:
+        if cpus is None:
+            cpus = min(4, cpu_count())
+        if not 1 <= cpus <= min(128, cpu_count()):
             raise ValueError("invalid CPU count")
         tree.find("vcpu").text = str(cpus)
         if extra:
@@ -139,7 +147,7 @@ class Machine:
         self.build.chmod(0o400)
         self.build.rename(self.base)
 
-    def start(self, binary, network=False, extra=0, cpus=4):
+    def start(self, binary, network=False, extra=0, cpus=None):
         if self.status() or not probe(self.root)["ready"]:
             raise RuntimeError("VM busy or checks failed")
         gen = uuid.uuid4().hex

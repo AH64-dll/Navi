@@ -1,6 +1,14 @@
 # Navi VM for T3 OS — Linux pilot
 
-**Offline pilot verified on one Fedora host.** T3 OS Alpha 0.0.5 at 64f8339 installed in a 64 GiB file-backed QEMU/KVM disk. First boot completed. Nine offline boots (five initial pilot cycles plus a full three-job reviewed batch, a two-boot `offline_soak.py` run in 31.65s / 31.48s, and slot 0 of the 48-hour hourly reliability pilot in 46.12s) returned identical 640 × 360 Blood Browser screenshots (`15fa982aa6856d0d…`) through the authenticated vsock service. The first used a reviewed assignment; the fifth used virtio-mem. All retained their receipts after reset with clean overlay removal. This covers a fixed local page and short runs; the 48-hour hourly soak is actively running.
+**Offline pilot verified on one Fedora host.** T3 OS Alpha 0.0.5 at 64f8339 installed in a 64 GiB file-backed QEMU/KVM disk. First boot completed. Nine offline boots (five initial pilot cycles plus a full three-job reviewed batch, a two-boot `offline_soak.py` run in 31.65s / 31.48s, and slot 0 of the 48-hour hourly reliability pilot in 46.12s) returned identical 640 × 360 Blood Browser screenshots (`15fa982aa6856d0d…`) through the authenticated vsock service. The first used a reviewed assignment; the fifth used virtio-mem. All retained their receipts after reset with clean overlay removal. The hourly test stopped at the next slot on December 27 after detecting a storage change or error. Only short runs on a fixed local page passed.
+
+## Linux host checks
+
+Run `navid vm doctor` with the intended private `NAVI_VM_ROOT`. The storage check uses the Linux mount ID, detects emergency read-only mounts and refuses ext4 volumes with a nonzero error count. Free space is checked separately. Keep the volume offline for VM work until storage faults have been investigated. These checks cannot predict disconnects.
+
+The memory budget uses the smallest remaining allowance across the process’s cgroup v2 hierarchy and the host’s available memory. Guest CPU defaults follow the process affinity mask up to four vCPUs. These checks do not reserve resources.
+
+The dashboard uses Tk. If the system interpreter lacks Tk, Navi checks for an existing uv-managed Python 3.11+ with Tk offline. On Fedora the system package is `python3-tkinter`. The dashboard waits for worker notifications through a pipe while idle.
 
 This branch adds a T3 OS guest backend alongside the original Station workspace. It is an engineering pilot. The host UI and on-device model logins still need qualification on real hardware. No ISO, personal profile, account secrets or existing virtual disks are included.
 

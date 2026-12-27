@@ -30,7 +30,7 @@ fi
             runtime.chmod(0o700)
             stub = home / "sitecustomize.py"
             stub.write_text(
-                "import monitor\nmonitor.sample = lambda: {'pressure': False}\nmonitor.usable = lambda: 8192\n"
+                "import monitor\nmonitor.sample = lambda: {'pressure': False}\nmonitor.usable = lambda stats: 8192\n"
             )
             script = Path(__file__).resolve().with_name("gpu_contention.py")
             env = dict(
