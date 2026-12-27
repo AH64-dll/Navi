@@ -8,4 +8,12 @@ if [ -x bin/navid ] && [ -x bin/anu-bot ]; then
 else
     set --
 fi
-exec python3 -B apps/navi/scripts/install.py --no-start "$@"
+installer=apps/navi/scripts/install.py
+if [ -f "source/$installer" ]; then
+    [ -x bin/navid ] && [ -x bin/anu-bot ] && [ -x bin/navi-vm ] || {
+        echo "Incomplete Linux bundle. Extract it with executable permissions." >&2
+        exit 1
+    }
+    installer="source/$installer"
+fi
+exec python3 -B "$installer" --no-start "$@"
