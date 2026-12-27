@@ -6180,7 +6180,8 @@ refreshHarnesses();
 function startStage() {
   // Blood Browser 0.1 advertises WebGL2 but the scene blocks input in its renderer.
   if (/\bblood-browser\/0\.1(?:\D|$)/i.test(navigator.userAgent)) {
-    degrade('Blood Browser uses the lightweight backdrop');
+    element('field').dataset.renderer='lightweight';
+    markBooted('lightweight');
     return;
   }
   const script=document.createElement('script');

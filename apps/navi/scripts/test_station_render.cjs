@@ -10,7 +10,7 @@ async function test(){
     args:['serve','--cdp','--remote-debugging-pipe','--no-first-page']});
   const captured=[];
   try{
-    for(const [width,height] of [[1280,800],[960,640],[720,560]]){
+    for(const [width,height] of [[1280,800],[960,640],[720,560],[640,480],[390,844]]){
       const context=await browser.newContext({viewport:{width,height},reducedMotion:'reduce',offline:true});
       try{
         const page=await context.newPage(),errors=[];
@@ -38,6 +38,7 @@ async function test(){
         await page.goto('https://navi-station.invalid/index.html');
         await page.bringToFront();
         await page.waitForFunction(()=>document.querySelector('#workspace-badge')?.textContent==='Isolated test');
+        await page.waitForFunction(()=>window.navi.inspect().booted);
         const settings=page.locator('#empty-settings');
         await settings.click();
         await page.waitForFunction(()=>document.getElementById('settings-dialog').open);
@@ -50,10 +51,31 @@ async function test(){
           return {v,bounds,scope,command,renderer:document.querySelector('canvas').dataset.renderer||'pending',
            ok:[bounds,scope,command].every(([x,y,right,bottom])=>x>=0&&y>=0&&right<=v.width&&bottom<=v.height)};
         });
+        assert.deepEqual(result.v,{width,height});
+        const status=await page.evaluate(()=>{
+          const state=window.navi.inspect();
+          return {blood01:/\bblood-browser\/0\.1(?:\D|$)/i.test(navigator.userAgent),
+            degraded:state.degraded,boot:state.boot,chat:state.chatOpacity,
+            sceneLoaded:!!document.querySelector('script[src="scene.bundle.js"]')};
+        });
+        if(status.blood01){
+          assert.equal(result.renderer,'lightweight');
+          assert.equal(status.boot,'lightweight');
+          assert.equal(status.degraded,false);
+          assert.equal(status.sceneLoaded,false);
+          assert.equal(status.chat,'1');
+        }
         assert(result.ok,JSON.stringify(result));assert(!errors.length,errors.join(';'));
         const out=process.env.NAVI_TEST_SHOTS;
         if(out){fs.mkdirSync(out,{recursive:true});await page.screenshot({path:path.join(out,'station-'+width+'.png')})}
         captured.push({...result,elapsedHarnessMs:Date.now()-start});
+        const failed=await page.evaluate(()=>{
+          window.dispatchEvent(new CustomEvent('navi:degraded',{detail:{reason:'test stage failure'}}));
+          const state=window.navi.inspect();
+          return state.degraded && state.chatOpacity==='1' &&
+            state.diagnostics.some(d=>d.level==='warn' && d.message.includes('test stage failure'));
+        });
+        assert(failed,'stage failure must warn and leave chat visible');
       }finally{await context.close()}
     }
   }finally{await browser.close()}

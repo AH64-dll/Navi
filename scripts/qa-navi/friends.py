@@ -126,6 +126,7 @@ def run(binary, online):
             page.on("pageerror", lambda exc: errors.append(str(exc)))
             page.set_default_timeout(20000)
             page.goto(url)
+            assert page.evaluate("innerWidth") == width, "Browser viewport mismatch"
             pages.append(page)
         a, b = pages
         a.locator(".chat-composer textarea").fill("Invite Sam")
