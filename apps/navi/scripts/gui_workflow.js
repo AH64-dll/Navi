@@ -233,8 +233,7 @@
     await waitFor(() => inspect().pending === 0, 'Pending RPCs never settled');
     report.steps.push('Malformed request answered with its ticket; unknown op rejected');
 
-    // Slash list must surface the fake OpenCode catalog; stop must cancel an
-    // in-flight decision (fixture inference is delayed 2 s).
+    // Exercise the slash list and cancel a pending loopback assistant request.
     const command = document.getElementById('command');
     command.value = '/';
     command.dispatchEvent(new Event('input', {bubbles: true}));
@@ -243,11 +242,12 @@
     report.slash_count = document.getElementById('slash-list').children.length;
     command.value = '';
     command.dispatchEvent(new Event('input', {bubbles: true}));
-    report.steps.push('Slash list rendered ' + report.slash_count + ' OpenCode commands');
+    report.steps.push('Slash list rendered ' + report.slash_count + ' commands');
 
-    command.value = 'Open Fixture shell';
+    command.value = 'Describe a tree';
     document.getElementById('chat-form').requestSubmit();
     await waitFor(() => !document.getElementById('stop').hidden, 'Stop button did not appear during work');
+    await new Promise(resolve => setTimeout(resolve, 600));
     document.getElementById('stop').click();
     await waitFor(() => document.getElementById('state').textContent === 'Ready' && document.getElementById('stop').hidden, 'Stop did not cancel the request: ' + document.getElementById('state').textContent);
     report.steps.push('Stop cancelled an in-flight command');

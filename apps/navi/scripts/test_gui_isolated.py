@@ -13,6 +13,25 @@ from isolated import IsolatedStation, ROOT
 from test_browser_live import Fixture
 
 
+class WorkflowFixture(Fixture):
+    """Keep a synthetic native assistant turn open until the GUI stops it."""
+    cancelled = threading.Event()
+
+    def do_POST(self):
+        if not self.path.endswith("/chat/completions"):
+            return super().do_POST()
+        self.rfile.read(int(self.headers["Content-Length"]))
+        # A Ready status alone cannot prove that the worker released its socket.
+        self.connection.settimeout(5)
+        try:
+            if not self.connection.recv(1):
+                self.cancelled.set()
+        except ConnectionResetError:
+            self.cancelled.set()
+        except TimeoutError:
+            self.send_error(503, "Cancellation probe expired")
+
+
 def webkit_processes(root):
     """WebKitWebProcess descendants of root, found by walking /proc."""
     parents, cmdlines = {}, {}
@@ -261,13 +280,14 @@ def main():
         server = None
         try:
             if args.workflow:
-                server = ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
+                server = ThreadingHTTPServer(("127.0.0.1", 0), WorkflowFixture)
                 server.daemon_threads = True
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 Fixture.delay = 2
                 station.environment["NAVI_OPENCODE_URL"] = f"http://127.0.0.1:{server.server_port}"
                 station.environment["NAVI_OPENCODE_AUTOSPAWN"] = "0"
                 station.environment["NAVI_LLM_BASE_URL"] = f"http://127.0.0.1:{server.server_port}/v1"
+                station.environment["NAVI_API_KEY"] = "loopback-fixture"
                 station.environment["NAVI_LLM_MODEL"] = "fixture-1"
                 station.stop()
                 station.start()
@@ -398,6 +418,7 @@ def main():
             assert workflow["ok"], workflow
         inspection = json.loads(output.with_suffix(".json").read_text())
         if args.workflow:
+            assert WorkflowFixture.cancelled.is_set(), "Stop did not close the local assistant request"
             # The workflow records the WebGL renderer first, then probes a stage
             # failure: the shell must stay usable and report the fallback honestly.
             assert workflow["renderer"] == "webgl", workflow

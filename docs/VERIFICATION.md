@@ -77,3 +77,21 @@ python3 -B scripts/qa-navi/friends.py ./bin/navid
 ```
 
 To intentionally create a public temporary test relay using the packaged helper and synthetic profiles, run `python3 -B scripts/qa-navi/friends.py ./bin/navid --online`. For a source build, build with `--with-tunnel` and use `target/dist/navid` instead.
+
+## Fedora Station follow-up, December 27, 2026
+
+The installed 0.2.0 daemon from 4041fc7 answered a local ping with its systemd
+main PID. Station restarted once for the upgrade. The terminal and OpenCode
+services kept their original PIDs. The backup database passed SQLite quick_check.
+
+The private GTK/WebKit workflow used the installed binary, matching UI files,
+a disposable home, Xvfb and a loopback assistant. All 19 steps passed, including
+cancellation, terminal input, settings persistence, native model selection and
+renderer fallback. The cancellation fixture observed the client closing the
+pending HTTP connection. The earlier fixture launched a shell too quickly to
+exercise cancellation reliably. Shell launch is tested separately.
+
+The saved 1440×920, 1280×720 and 960×640 layout reports passed the layout
+assertions on replay after the test runner was interrupted. These checks cover
+software rendering on one Fedora host. The T3 OS hourly pilot remains incomplete
+after a storage error, as recorded in [T3 OS](T3OS.md).
